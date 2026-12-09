@@ -13,13 +13,13 @@
     drift: $('drift-value'), eventAlert: $('event-alert'), eventText: $('event-text'),
     pause: $('pause-button'), restart: $('restart-button'), sound: $('sound-button'),
     highScore: $('high-score'), caption: $('canvas-caption'), selection: $('selection-chip'),
-    selectedMirror: $('selected-mirror'), toast: $('toast')
+    selectedMirror: $('selected-mirror'), mirrorMode: $('mirror-mode-label'), toast: $('toast')
   };
 
   const LEVELS = [
-    { name: 'FIRST LIGHT', short: 'One mirror · one receiver', mirrors: 1, receivers: 1, charges: [5], duration: 78, energy: 100, power: 100, drift: 0.36, orbit: 0.32, tilt: 0.34, retrograde: false },
-    { name: 'CELESTIAL ALIGNMENT', short: 'Two mirrors · twin receivers', mirrors: 2, receivers: 2, charges: [5, 5], duration: 92, energy: 96, power: 100, drift: 0.52, orbit: 0.42, tilt: 0.42, retrograde: false },
-    { name: 'RETROGRADE CHAOS', short: 'Reversing orbits · two receivers', mirrors: 2, receivers: 2, charges: [6, 6], duration: 105, energy: 100, power: 100, drift: 0.68, orbit: 0.60, tilt: 0.53, retrograde: true },
+    { name: 'FIRST LIGHT', short: 'Three mirrors · one receiver', mirrors: 3, receivers: 1, charges: [5], duration: 78, energy: 100, power: 100, drift: 0.36, orbit: 0.32, tilt: 0.34, retrograde: false },
+    { name: 'CELESTIAL ALIGNMENT', short: 'Three mirrors · twin receivers', mirrors: 3, receivers: 2, charges: [5, 5], duration: 92, energy: 96, power: 100, drift: 0.52, orbit: 0.42, tilt: 0.42, retrograde: false },
+    { name: 'RETROGRADE CHAOS', short: 'Reversing orbits · two receivers', mirrors: 3, receivers: 2, charges: [6, 6], duration: 105, energy: 100, power: 100, drift: 0.68, orbit: 0.60, tilt: 0.53, retrograde: true },
     { name: 'CRYSTAL INSTABILITY', short: 'Sensitive payload · three receivers', mirrors: 3, receivers: 3, charges: [6, 6, 6], duration: 112, energy: 100, power: 100, drift: 0.88, orbit: 0.70, tilt: 0.72, retrograde: true },
     { name: 'THE GRAND ORRERY', short: 'All systems · three receivers', mirrors: 3, receivers: 3, charges: [8, 8, 8], duration: 124, energy: 100, power: 100, drift: 1.04, orbit: 0.86, tilt: 0.80, retrograde: true }
   ];
@@ -134,8 +134,8 @@
       <p class="modal-copy">Every receiver must be charged before the clockwork runs out. Keep the crystal near the beam's center while the moving planets disturb its balance.</p>
       <div class="instructions">
         <div class="instruction-card"><strong>01 / AIM THE LIGHT</strong><span>Select a brass mirror on the orrery. Rotate its surface until the reflected beam reaches a receiver. A cyan beam means the mirror is charging it.</span></div>
-        <div class="instruction-card"><strong>02 / TUNE CAREFULLY</strong><span>Click a mirror to select it; tap again to nudge. Use Q / E to rotate. Every adjustment costs a little solar energy.</span></div>
-        <div class="instruction-card"><strong>03 / STEADY THE HEART</strong><span>Hold A / D or use the arrow keys to counter the beam's tilt. The crystal drifts on its own; recenter it to restore stability.</span></div>
+        <div class="instruction-card"><strong>02 / TUNE CAREFULLY</strong><span>Use Q / E or A / D to rotate the selected mirror; Shift + ← / → also tunes it. Tap a selected mirror to nudge. Each adjustment spends energy and clockwork power.</span></div>
+        <div class="instruction-card"><strong>03 / STEADY THE HEART</strong><span>← / → always balances the crystal. A / D balances too until a mirror is selected; press M to switch A / D between mirror and balance modes.</span></div>
         <div class="instruction-card"><strong>04 / MANAGE RESERVES</strong><span>Solar energy is spent on mirror adjustments and restored by aligned beams. Mechanical power drains with time; depleted reserves end the mission.</span></div>
         <div class="instruction-card"><strong>05 / WATCH THE SKY</strong><span>Retrograde warnings precede orbital reversals. Planets shift the beams and strain the crystal. Pause with Space or Esc.</span></div>
       </div>
@@ -173,7 +173,7 @@
     const config = LEVELS[index];
     game = {
       cfg: config, timeLeft: config.duration, energy: config.energy, stability: 100, power: config.power,
-      crystalX: 0, crystalV: 0, control: 0, beamTilt: 0, orbitalPhase: 0, elapsed: 0,
+      crystalX: 0, crystalV: 0, control: 0, aimMode: false, beamTilt: 0, orbitalPhase: 0, elapsed: 0,
       mirrors: Array.from({ length: config.mirrors }, (_, i) => ({
         angle: initialMirrorAngle(i, config.mirrors, i % config.receivers) - .20,
         radius: 150 + (i % 2) * 28,         phase: (Math.PI * 2 * i / config.mirrors) - Math.PI / 2,
@@ -206,7 +206,8 @@
     ui.pause.hidden = false;
     ui.pause.textContent = 'Ⅱ';
     ui.restart.hidden = false;
-    ui.selection.hidden = config.mirrors < 2;
+    ui.selection.hidden = false;
+    updateMirrorControls();
     hideScreen();
     state = 'playing';
     updateTutorial();
@@ -239,10 +240,17 @@
       if (key === 'escape' || key === ' ') { pauseGame(); return; }
       if (key === 'q') rotateMirror(-1);
       else if (key === 'e') rotateMirror(1);
-      else if (key === 'a' || key === 'arrowleft') game.control = -1;
-      else if (key === 'd' || key === 'arrowright') game.control = 1;
-      else if (key === 'arrowdown') game.control = -1;
-      else if (key === 'arrowup') game.control = 1;
+      else if (key === 'm') {
+        game.aimMode = !game.aimMode;
+        updateMirrorControls();
+        showToast(game.aimMode ? 'A/D NOW TUNE THE SELECTED MIRROR' : 'A/D NOW STEADY THE CRYSTAL');
+      }
+      else if (key === 'a' && game.aimMode) rotateMirror(-1);
+      else if (key === 'd' && game.aimMode) rotateMirror(1);
+      else if (key === 'arrowleft' && event.shiftKey) rotateMirror(-1);
+      else if (key === 'arrowright' && event.shiftKey) rotateMirror(1);
+      else if (key === 'a' || key === 'arrowleft' || key === 'arrowdown') game.control = -1;
+      else if (key === 'd' || key === 'arrowright' || key === 'arrowup') game.control = 1;
       else if (key >= '1' && key <= '3') selectMirror(Number(key) - 1);
     } else if (state === 'paused' && (key === 'escape' || key === ' ' || key === 'enter')) resumeGame();
   }
@@ -280,26 +288,37 @@
   function selectMirror(index) {
     if (!game || index < 0 || index >= game.mirrors.length) return;
     selected = index;
+    game.aimMode = true;
     if (tutorialStep === 0) {
       tutorialStep = 1;
       updateTutorial();
     }
     ui.selection.hidden = game.mirrors.length < 2;
     ui.selectedMirror.textContent = ROMAN[index];
+    updateMirrorControls();
     playTone(520 + index * 80, .045, 'sine', .022);
     drawScene();
+  }
+
+  function updateMirrorControls() {
+    if (!game) return;
+    ui.selection.hidden = false;
+    ui.selectedMirror.textContent = ROMAN[selected] || String(selected + 1);
+    ui.mirrorMode.textContent = game.aimMode
+      ? '· A/D TUNE · ARROWS BALANCE'
+      : '· A/D BALANCE · Q/E TUNE';
   }
 
   function rotateMirror(direction) {
     if (!game || state !== 'playing') return;
     const mirror = game.mirrors[selected];
-    if (!mirror || game.energy < 1.2 || game.power <= 0) {
-      showToast('LOW SOLAR RESERVE · WAIT FOR A CHARGE');
+    if (!mirror || game.energy < .75 || game.power < .45) {
+      showToast(game.power < .45 ? 'LOW MECHANICAL POWER · LET THE CLOCKWORK REST' : 'LOW SOLAR RESERVE · WAIT FOR A CHARGE');
       return;
     }
     mirror.angle = normalizeAngle(mirror.angle + direction * .075);
-    game.energy = Math.max(0, game.energy - 1.25);
-    game.power = Math.max(0, game.power - .12);
+    game.energy = Math.max(0, game.energy - .75);
+    game.power = Math.max(0, game.power - .45);
     game.tunedAt = game.elapsed;
     if (tutorialStep === 1) {
       tutorialStep = 2;
@@ -366,10 +385,10 @@
       }
     }
     const disturbance = Math.sin(g.elapsed * 1.3) * .46 + Math.sin(g.elapsed * .63 + 1.2) * .31 + (g.reversing ? Math.sin(g.elapsed * 8) * .62 : 0);
-    g.beamTilt += (disturbance * cfg.tilt - g.beamTilt) * dt * 1.8;
-    const targetX = g.control * 1.32;
-    g.crystalV += (g.beamTilt + targetX - g.crystalX * .045) * cfg.drift * dt;
-    g.crystalV *= Math.pow(.982, dt * 60);
+    const naturalTilt = disturbance * cfg.tilt * .2;
+    const targetTilt = clamp(naturalTilt + g.control * .26, -.45, .45);
+    g.beamTilt += (targetTilt - g.beamTilt) * Math.min(1, dt * 4);
+    g.crystalV += (Math.sin(g.beamTilt) * cfg.drift * 1.25 - g.crystalX * 1.1 - g.crystalV * 1.2) * dt;
     g.crystalX = clamp(g.crystalX + g.crystalV * dt, -1.45, 1.45);
     const offCenter = Math.abs(g.crystalX);
     const centered = offCenter < .25;
@@ -378,18 +397,26 @@
     g.stability = clamp(g.stability, 0, 100);
     g.power -= (100 / cfg.duration) * dt * (g.reversing ? 1.55 : 1);
     g.energy -= .14 * dt;
+    const activeReceivers = new Set();
     g.mirrors.forEach((mirror) => {
       const pos = mirrorPosition(mirror);
       const receiver = g.receivers[mirror.target];
       const hit = isAligned(mirror, receiver);
       mirror.hit = hit;
       if (hit) {
+        activeReceivers.add(mirror.target);
+        if (!mirror.lastHit) { spawnSparks(pos, COLORS.cyan, 9); playTone(680, .12, 'sine', .018); }
+      }
+      mirror.lastHit = hit;
+    });
+    g.receivers.forEach((receiver, index) => {
+      if (activeReceivers.has(index)) {
         receiver.charge = Math.min(receiver.needed, receiver.charge + dt * (centered ? 1 : .72));
         g.energy = Math.min(100, g.energy + dt * .34);
         g.power = Math.min(100, g.power + dt * .09);
-        if (!mirror.lastHit) { spawnSparks(pos, COLORS.cyan, 9); playTone(680, .12, 'sine', .018); }
-      } else if (receiver.charge < receiver.needed) receiver.charge = Math.max(0, receiver.charge - dt * .035);
-      mirror.lastHit = hit;
+      } else if (receiver.charge < receiver.needed) {
+        receiver.charge = Math.max(0, receiver.charge - dt * .035);
+      }
     });
     g.energy = clamp(g.energy, 0, 100);
     g.power = clamp(g.power, 0, 100);
@@ -397,10 +424,11 @@
     updateResources(g);
     renderReceivers();
     updateTelemetry(g, disturbance);
-    if (complete) finishLevel();
-    else if (g.stability <= 0) endGame('stability');
+    updateResourceAlert(g, reversalRemaining);
+    if (g.stability <= 0) endGame('stability');
     else if (g.energy <= 0) endGame('energy');
     else if (g.power <= 0 || g.timeLeft <= 0) endGame('power');
+    else if (complete) finishLevel();
   }
 
   function triggerRetrograde() {
@@ -412,7 +440,7 @@
       mirror.angle = normalizeAngle(mirror.angle + (i % 2 ? -.16 : .14));
       mirror.phase += .12;
     });
-    game.stability = Math.max(0, game.stability - 8);
+    game.stability = Math.max(0, game.stability - 4);
     game.power = Math.max(0, game.power - 7);
     ui.eventAlert.classList.add('warning');
     ui.eventText.textContent = 'RETROGRADE · orbital paths reversing!';
@@ -446,8 +474,8 @@
     const panel = $('tutorial-banner');
     const messages = [
       ['STEP 1 · SELECT A MIRROR', 'Click the brass mirror at the edge of the inner orbit.'],
-      ['STEP 2 · BEND THE SUNLIGHT', 'Press E to tune the mirror until its amber beam turns cyan at the receiver.'],
-      ['STEP 3 · STEADY THE CRYSTAL', 'Hold A / D or ← / → to counter the beam tilt and bring the crystal back to center.'],
+      ['STEP 2 · BEND THE SUNLIGHT', 'Press Q / E or A / D to tune the mirror until its amber beam turns cyan.'],
+      ['STEP 3 · STEADY THE CRYSTAL', 'Hold ← / → to counter the beam tilt. Press M to switch A / D back to balance mode.'],
       ['TUTORIAL COMPLETE', 'Keep the beam aligned and the crystal centered until the receiver fills.']
     ];
     if (tutorialStep < 0 || !game || levelIndex !== 0 || state !== 'playing') {
@@ -506,6 +534,32 @@
     ui.drift.textContent = `${g.crystalX >= 0 ? '+' : ''}${g.crystalX.toFixed(2)} ${Math.abs(g.crystalX) < .25 ? '· STABLE' : '· CORRECT'}`;
     ui.drift.style.color = Math.abs(g.crystalX) < .25 ? '#8dd8b7' : Math.abs(g.crystalX) > 1 ? '#ef9d77' : '#c1b590';
     if (!g.cfg.retrograde) ui.eventText.textContent = `Tidal load ${Math.abs(disturbance * g.cfg.tilt).toFixed(2)} · paths nominal`;
+  }
+
+  function updateResourceAlert(g, reversalRemaining) {
+    const criticalWarning = g.stability < 25
+      ? 'CRYSTAL UNSTABLE · correct the beam immediately'
+      : g.energy < 20
+        ? 'SOLAR RESERVE LOW · wait for an aligned beam'
+        : g.power < 20
+          ? 'CLOCKWORK FADING · tune mirrors carefully'
+          : '';
+    if (criticalWarning) {
+      ui.eventAlert.classList.add('warning');
+      ui.eventText.textContent = criticalWarning;
+      return;
+    }
+    if (g.reversing) {
+      ui.eventAlert.classList.add('warning');
+      ui.eventText.textContent = 'RETROGRADE · orbital paths reversing!';
+      return;
+    }
+    if (g.cfg.retrograde && reversalRemaining > 0 && reversalRemaining <= 4) {
+      ui.eventAlert.classList.add('warning');
+      ui.eventText.textContent = `RETROGRADE IN ${Math.ceil(reversalRemaining)}s · brace the crystal`;
+      return;
+    }
+    ui.eventAlert.classList.remove('warning');
   }
 
   function renderReceivers() {
@@ -798,7 +852,8 @@
     ctx.beginPath(); ctx.moveTo(C.x, C.y); ctx.lineTo(p.x, p.y); ctx.stroke(); ctx.setLineDash([]);
     drawMirrorGlyph(p.x, p.y, mirror.angle, selected === index);
     const outAngle = beamDirection(mirror, p);
-    const length = Math.hypot(C.x + Math.cos(mirror.target < game.receivers.length ? game.receivers[mirror.target].angle : 0) * 268 - p.x, C.y + Math.sin(game.receivers[mirror.target].angle) * 268 - p.y);
+    const target = game.receivers[mirror.target];
+    const length = Math.hypot(C.x + Math.cos(target.angle) * target.radius - p.x, C.y + Math.sin(target.angle) * target.radius - p.y);
     ctx.save();
     ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + Math.cos(outAngle) * length, p.y + Math.sin(outAngle) * length);
     ctx.lineWidth = mirror.hit ? 4 : 2;
@@ -857,13 +912,14 @@
 
   function drawBalanceBeam() {
     const g = game;
-    const tilt = g ? clamp(g.beamTilt * .11 + g.control * .022, -.11, .11) : Math.sin(elapsed * .48) * .014;
+    const tilt = g ? clamp(g.beamTilt * .28, -.14, .14) : Math.sin(elapsed * .48) * .014;
     const x = 500, y = 585;
+    const unstable = g && g.stability < 25;
     ctx.save(); ctx.translate(x, y); ctx.rotate(tilt);
-    ctx.strokeStyle = 'rgba(211,174,109,.18)'; ctx.lineWidth = 15; ctx.lineCap = 'round';
+    ctx.strokeStyle = unstable ? 'rgba(255,126,104,.24)' : 'rgba(211,174,109,.18)'; ctx.lineWidth = 15; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(-176, 0); ctx.lineTo(176, 0); ctx.stroke();
     const beam = ctx.createLinearGradient(-175, 0, 175, 0);
-    beam.addColorStop(0, '#725b3c'); beam.addColorStop(.5, '#d6b574'); beam.addColorStop(1, '#725b3c');
+    beam.addColorStop(0, '#725b3c'); beam.addColorStop(.5, unstable ? '#ee9076' : '#d6b574'); beam.addColorStop(1, '#725b3c');
     ctx.strokeStyle = beam; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(-177, 0); ctx.lineTo(177, 0); ctx.stroke();
     ctx.strokeStyle = 'rgba(250,220,158,.42)'; ctx.lineWidth = 1;
     for (let i = -5; i <= 5; i++) {
@@ -882,8 +938,11 @@
     ctx.restore();
     if (g) {
       const indicatorX = 500 + g.crystalX * 93;
-      ctx.fillStyle = Math.abs(g.crystalX) < .25 ? 'rgba(120,226,196,.75)' : 'rgba(255,157,111,.7)';
+      ctx.fillStyle = unstable ? 'rgba(255,112,96,.95)' : Math.abs(g.crystalX) < .25 ? 'rgba(120,226,196,.75)' : 'rgba(255,157,111,.7)';
+      ctx.shadowColor = unstable ? '#ff725e' : '#ffae78';
+      ctx.shadowBlur = unstable ? 12 : 5;
       ctx.beginPath(); ctx.arc(indicatorX, 603, 2, 0, Math.PI * 2); ctx.fill();
+      ctx.shadowBlur = 0;
     }
   }
 
