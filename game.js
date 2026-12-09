@@ -79,12 +79,15 @@
     document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'playing') pauseGame(); });
   }
 
-  function setScreen(html, wide) {
-    ui.layer.innerHTML = `<section class="modal-card${wide ? ' wide' : ''}">${html}</section>`;
+  function setScreen(html, wide, cardClass = '') {
+    ui.layer.innerHTML = `<section class="modal-card${wide ? ' wide' : ''}${cardClass ? ` ${cardClass}` : ''}" role="dialog" aria-modal="true">${html}</section>`;
+    ui.layer.classList.toggle('menu-screen', cardClass === 'menu-card');
     ui.layer.classList.add('visible');
     ui.layer.querySelectorAll('[data-action]').forEach((button) => {
       button.addEventListener('click', () => handleAction(button.dataset.action, button.dataset.level));
     });
+    const firstAction = ui.layer.querySelector('button:not(:disabled)');
+    if (firstAction) firstAction.focus({ preventScroll: true });
   }
   function hideScreen() {
     ui.layer.classList.remove('visible');
@@ -93,8 +96,12 @@
 
   function showMenu() {
     state = 'menu';
+    game = null;
+    tutorialStep = -1;
     ui.pause.hidden = true;
     ui.restart.hidden = true;
+    ui.selection.hidden = true;
+    updateTutorial();
     ui.title.textContent = 'THE CELESTIAL ENGINE';
     ui.objective.textContent = 'Await the signal';
     ui.objectiveCopy.textContent = 'The observatory is dormant. Begin an expedition to bring its ancient mechanism to life.';
@@ -105,16 +112,19 @@
     ui.receivers.innerHTML = '';
     updateResources(null);
     setScreen(`
+      <div class="menu-astrolabe" aria-hidden="true"><span class="astrolabe-sun">✧</span><i></i><b></b></div>
       <div class="modal-kicker">G1194 &nbsp;·&nbsp; FIELD MANUAL 01</div>
       <h1>ORRERY<br><span>CATOPTRIC</span></h1>
-      <p class="modal-copy">An ancient celestial engine has fallen dark. Bend sunlight through its turning mirrors, balance the crystal heart, and bring the observatory back to life.</p>
+      <p class="menu-subtitle">Restore the Ancient Celestial Machine</p>
+      <p class="modal-copy">Bend sunlight through turning mirrors. Steady the crystal heart. Bring the old observatory back to life.</p>
       <div class="modal-divider"></div>
       <div class="modal-actions">
-        <button class="primary-button" data-action="start">✧ &nbsp; BEGIN EXPEDITION</button>
+        <button class="primary-button" data-action="start">✧ &nbsp; START GAME</button>
         <button class="secondary-button" data-action="howto">HOW TO PLAY</button>
-        <button class="secondary-button" data-action="levels">CHOOSE A CONSTELLATION</button>
+        <button class="secondary-button" data-action="levels">LEVEL SELECT</button>
+        <button class="menu-sound-button" data-action="sound" type="button" aria-label="Turn sound off">♫ &nbsp; SOUND ON</button>
       </div>
-      <div class="modal-kicker" style="margin-top:22px;font-size:8px;color:#687582;letter-spacing:.13em">FIVE MISSIONS &nbsp; / &nbsp; ONE FRAGILE CRYSTAL</div>`);
+      <div class="modal-kicker menu-footnote">FIVE MISSIONS &nbsp; / &nbsp; ONE FRAGILE CRYSTAL</div>`, false, 'menu-card');
   }
 
   function showHowTo(from = 'menu') {
@@ -126,10 +136,11 @@
         <div class="instruction-card"><strong>01 / AIM THE LIGHT</strong><span>Select a brass mirror on the orrery. Rotate its surface until the reflected beam reaches a receiver. A cyan beam means the mirror is charging it.</span></div>
         <div class="instruction-card"><strong>02 / TUNE CAREFULLY</strong><span>Click a mirror to select it; tap again to nudge. Use Q / E to rotate. Every adjustment costs a little solar energy.</span></div>
         <div class="instruction-card"><strong>03 / STEADY THE HEART</strong><span>Hold A / D or use the arrow keys to counter the beam's tilt. The crystal drifts on its own; recenter it to restore stability.</span></div>
-        <div class="instruction-card"><strong>04 / WATCH THE SKY</strong><span>Retrograde warnings precede orbital reversals. Planetary motion shifts beam paths and destabilizes the payload. Pause with Space or Esc.</span></div>
+        <div class="instruction-card"><strong>04 / MANAGE RESERVES</strong><span>Solar energy is spent on mirror adjustments and restored by aligned beams. Mechanical power drains with time; depleted reserves end the mission.</span></div>
+        <div class="instruction-card"><strong>05 / WATCH THE SKY</strong><span>Retrograde warnings precede orbital reversals. Planets shift the beams and strain the crystal. Pause with Space or Esc.</span></div>
       </div>
       <div class="modal-divider"></div>
-      <p class="modal-copy" style="font-size:10px">Solar energy powers adjustments. Mechanical power falls with time and surges during reversals. A depleted reserve or shattered crystal ends the mission.</p>
+      <p class="modal-copy touch-guide" style="font-size:10px">Touch: tap a mirror to select, then tap it again to rotate. Tap the left or right end of the balance beam to steady the crystal.</p>
       <div class="inline-actions"><button class="primary-button" data-action="${from === 'menu' ? 'start' : from === 'paused' ? 'pause' : 'back'}">${from === 'menu' ? 'UNDERSTOOD · BEGIN' : from === 'paused' ? 'BACK TO PAUSE MENU' : 'BACK TO EXPEDITION'}</button><button class="secondary-button" data-action="${from === 'menu' ? 'menu' : 'resume'}">${from === 'menu' ? 'MAIN MENU' : 'RESUME'}</button></div>`, true);
   }
 
@@ -144,6 +155,7 @@
   function handleAction(action, level) {
     if (action === 'start') { totalScore = 0; startLevel(0); }
     else if (action === 'level') { totalScore = 0; startLevel(Number(level)); }
+    else if (action === 'sound') toggleSound();
     else if (action === 'howto') showHowTo(state === 'paused' ? 'paused' : 'menu');
     else if (action === 'levels') showLevels();
     else if (action === 'menu') showMenu();
@@ -304,6 +316,10 @@
     ui.sound.innerHTML = `${soundOn ? '♫' : '♪'} <span>SOUND ${soundOn ? 'ON' : 'OFF'}</span>`;
     ui.sound.title = soundOn ? 'Sound on' : 'Sound off';
     ui.sound.setAttribute('aria-label', soundOn ? 'Turn sound off' : 'Turn sound on');
+    ui.layer.querySelectorAll('.menu-sound-button').forEach((button) => {
+      button.innerHTML = `${soundOn ? '♫' : '♪'} &nbsp; SOUND ${soundOn ? 'ON' : 'OFF'}`;
+      button.setAttribute('aria-label', soundOn ? 'Turn sound off' : 'Turn sound on');
+    });
     if (soundOn) playTone(520, .08, 'sine', .035);
   }
 

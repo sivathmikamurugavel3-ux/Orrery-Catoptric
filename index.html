@@ -24,7 +24,10 @@
         <div class="mission-strip">
           <div class="mission-name"><span class="eyebrow">CURRENT EXPEDITION</span><strong id="level-heading">THE CELESTIAL ENGINE</strong></div>
           <div class="mission-progress"><span class="eyebrow">RESTORATION</span><span class="progress-label" id="progress-label">Awaiting ignition</span><div class="progress-track"><span id="mission-progress"></span></div></div>
-          <button class="pause-button" id="pause-button" type="button" aria-label="Pause game" title="Pause (Esc)" hidden>Ⅱ</button>
+          <div class="mission-actions">
+            <button class="text-button mission-restart" id="restart-button" type="button" hidden>↻ RESTART</button>
+            <button class="pause-button" id="pause-button" type="button" aria-label="Pause game" title="Pause (Esc)" hidden>Ⅱ</button>
+          </div>
         </div>
         <div class="canvas-wrap">
           <canvas id="game-canvas" width="1000" height="680" aria-label="Interactive celestial orrery. Select and rotate mirrors, and balance the crystal."></canvas>
@@ -73,7 +76,6 @@
         </section>
 
         <div class="side-actions">
-          <button class="text-button" id="restart-button" type="button" hidden>↻ RESTART EXPEDITION</button>
           <span class="high-score">BEST <b id="high-score">000000</b></span>
         </div>
         <div class="dashboard-footer">OBSERVATORY ARCHIVE <span>·</span> VOL. G1194</div>

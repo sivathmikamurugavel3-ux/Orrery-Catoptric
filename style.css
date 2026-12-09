@@ -201,3 +201,184 @@ kbd { color: #c9b991; border: 1px solid rgba(201,185,145,.24); background: rgba(
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }
+
+/* Presentation polish */
+.screen-layer {
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse at 50% 45%, rgba(12, 24, 37, .49), rgba(3, 8, 15, .84) 76%),
+    rgba(3, 8, 15, .72);
+}
+.screen-layer::before {
+  content: "";
+  position: absolute;
+  inset: -15%;
+  z-index: -1;
+  pointer-events: none;
+  opacity: .45;
+  background:
+    radial-gradient(circle at 15% 23%, rgba(233, 215, 176, .7) 0 1px, transparent 1.8px),
+    radial-gradient(circle at 76% 34%, rgba(127, 210, 221, .65) 0 1px, transparent 1.8px),
+    radial-gradient(circle at 58% 79%, rgba(233, 215, 176, .6) 0 1px, transparent 1.8px),
+    radial-gradient(circle at 91% 72%, rgba(164, 143, 225, .55) 0 1px, transparent 1.8px);
+  background-size: 190px 170px, 250px 230px, 220px 200px, 300px 270px;
+  animation: menu-sky-drift 48s linear infinite;
+}
+.screen-layer.menu-screen::after {
+  content: "";
+  position: absolute;
+  inset: -23%;
+  z-index: 0;
+  pointer-events: none;
+  opacity: .56;
+  background:
+    repeating-conic-gradient(from 2deg at 50% 50%, rgba(208,177,116,.19) 0deg .18deg, transparent .24deg 7.5deg),
+    repeating-radial-gradient(circle at 50% 50%, transparent 0 94px, rgba(210,177,115,.18) 95px, transparent 96px 142px),
+    radial-gradient(circle at 50% 50%, rgba(255,172,98,.12), transparent 34%);
+  -webkit-mask-image: radial-gradient(ellipse at center, #000 0%, rgba(0,0,0,.8) 44%, transparent 74%);
+  mask-image: radial-gradient(ellipse at center, #000 0%, rgba(0,0,0,.8) 44%, transparent 74%);
+  animation: menu-orbits 100s linear infinite;
+}
+@keyframes menu-orbits { to { transform: rotate(360deg); } }
+@keyframes menu-sky-drift {
+  to { transform: translate3d(-34px, 22px, 0); }
+}
+.modal-card {
+  animation: card-arrive .42s cubic-bezier(.2,.8,.2,1) both;
+  border-color: rgba(212,177,112,.45);
+  background:
+    radial-gradient(ellipse at 50% -10%, rgba(167,133,81,.24), transparent 58%),
+    linear-gradient(145deg, rgba(17,30,44,.98), rgba(7,15,25,.99) 78%);
+}
+@keyframes card-arrive {
+  from { opacity: 0; transform: translateY(11px) scale(.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.menu-card {
+  z-index: 1;
+  width: min(590px, 100%);
+  padding: 38px 52px 29px;
+  overflow: hidden;
+  border-color: rgba(222,190,126,.57);
+  box-shadow: 0 28px 110px rgba(0,0,0,.7), 0 0 65px rgba(183,139,73,.1), inset 0 0 45px rgba(216,179,111,.055);
+}
+.menu-card h1 {
+  position: relative;
+  margin: 11px 0 13px;
+  font-size: clamp(42px, 7vw, 61px);
+  line-height: .98;
+  letter-spacing: .075em;
+  text-shadow: 0 3px 28px rgba(220,179,108,.14);
+}
+.menu-card h1 span {
+  color: #e4c27e;
+  text-shadow: 0 0 23px rgba(216,179,111,.2);
+}
+.menu-astrolabe {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 70px;
+  height: 70px;
+  margin: 0 auto 13px;
+  border: 1px solid rgba(218,184,117,.4);
+  border-radius: 50%;
+  color: #f0d696;
+  box-shadow: 0 0 26px rgba(212,174,109,.13), inset 0 0 18px rgba(212,174,109,.08);
+}
+.menu-astrolabe::before, .menu-astrolabe::after, .menu-astrolabe i, .menu-astrolabe b {
+  position: absolute;
+  content: "";
+  border: 1px solid rgba(211,174,109,.54);
+  border-radius: 50%;
+}
+.menu-astrolabe::before { inset: 8px; border-style: dashed; animation: astrolabe-turn 28s linear infinite; }
+.menu-astrolabe::after { inset: -7px; border-color: rgba(118,217,221,.2); transform: rotate(35deg) scaleX(.55); }
+.menu-astrolabe i { inset: -7px; border-color: rgba(211,174,109,.31); transform: rotate(-35deg) scaleX(.55); }
+.menu-astrolabe b { inset: 17px; border-color: rgba(243,192,112,.5); }
+.astrolabe-sun { position: relative; z-index: 1; font-size: 24px; text-shadow: 0 0 15px rgba(255,195,112,.9); animation: sun-pulse 2.5s ease-in-out infinite alternate; }
+@keyframes astrolabe-turn { to { transform: rotate(360deg); } }
+@keyframes sun-pulse { to { filter: brightness(1.35); text-shadow: 0 0 22px rgba(255,195,112,1); } }
+.menu-subtitle {
+  margin: 0 0 10px;
+  color: #d7bc83;
+  font-family: 'DM Mono', 'Courier New', monospace;
+  font-size: 9px;
+  letter-spacing: .19em;
+  line-height: 1.7;
+  text-transform: none;
+}
+.menu-card .modal-copy { max-width: 375px; }
+.menu-card .modal-divider { margin: 19px auto; }
+.menu-card .modal-actions { margin-top: 0; gap: 8px; }
+.menu-card .primary-button, .menu-card .secondary-button, .menu-sound-button {
+  min-height: 41px;
+}
+.menu-sound-button {
+  justify-self: center;
+  padding: 7px 12px;
+  border: 0;
+  background: transparent;
+  color: #8e9ba5;
+  cursor: pointer;
+  font-family: 'DM Mono', 'Courier New', monospace;
+  font-size: 9px;
+  letter-spacing: .13em;
+  transition: color .2s ease, text-shadow .2s ease;
+}
+.menu-sound-button:hover { color: var(--gold-bright); text-shadow: 0 0 13px rgba(240,203,130,.45); }
+.menu-footnote {
+  margin-top: 13px;
+  color: #657280;
+  font-size: 8px;
+  letter-spacing: .13em;
+}
+.primary-button, .secondary-button, .level-button, .pause-button, .icon-button {
+  transition: color .2s ease, background .2s ease, border-color .2s ease, box-shadow .2s ease, transform .2s ease, filter .2s ease;
+}
+.primary-button:hover, .secondary-button:hover, .level-button:not(:disabled):hover {
+  transform: translateY(-2px);
+  box-shadow: 0 7px 20px rgba(0,0,0,.22);
+}
+.pause-button:hover { transform: translateY(-1px); }
+.instructions { grid-auto-rows: 1fr; }
+.instruction-card { border-color: rgba(198,177,139,.18); transition: border-color .2s, background .2s; }
+.instruction-card:hover { border-color: rgba(211,174,109,.43); background: rgba(211,174,109,.045); }
+.site-footer { flex-wrap: wrap; }
+.dashboard { min-width: 0; }
+.objective-panel p, .instruction-card span, .modal-copy { overflow-wrap: anywhere; }
+.topbar { gap: 12px; }
+.mission-actions { display: flex; align-items: center; flex: 0 0 auto; gap: 7px; }
+.mission-restart { padding: 5px 6px; border: 1px solid rgba(211,174,109,.3); color: #d7b87b; white-space: nowrap; font-size: 8px; }
+.side-actions { justify-content: flex-end; padding: 4px 0; }
+
+@media (max-width: 700px) {
+  .menu-card { padding: 30px 27px 24px; }
+  .menu-astrolabe { width: 58px; height: 58px; margin-bottom: 10px; }
+  .menu-card h1 { font-size: clamp(39px, 11vw, 50px); }
+  .menu-subtitle { font-size: 8px; letter-spacing: .12em; }
+  .screen-layer { padding: 14px; }
+  .screen-layer .modal-card { max-height: 92dvh; }
+  .topbar-center { display: none; }
+  .mission-strip { gap: 8px; }
+  .mission-name { flex: 1 1 0; min-width: 0; }
+  .mission-name strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mission-progress { flex: 0 1 105px; min-width: 82px; max-width: 105px; }
+  .mission-actions { gap: 4px; }
+  .mission-restart { padding: 5px 4px; font-size: 7px; letter-spacing: 0; }
+}
+@media (max-width: 420px) {
+  .menu-card { padding: 27px 20px 21px; }
+  .menu-card h1 { font-size: clamp(36px, 10.5vw, 44px); }
+  .menu-card .modal-copy { font-size: 11px; }
+  .instructions { grid-template-columns: 1fr; }
+  .instruction-card { padding: 11px; }
+  .inline-actions { gap: 7px; }
+  .inline-actions button { min-width: 132px; }
+  .site-footer { height: auto; min-height: 34px; padding: 8px 0; }
+  .mission-progress .eyebrow { font-size: 7px; }
+  .progress-label { font-size: 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .screen-layer::before, .screen-layer::after, .menu-astrolabe::before, .astrolabe-sun { animation: none !important; }
+}
