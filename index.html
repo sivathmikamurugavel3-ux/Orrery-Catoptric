@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#07101d">
+  <meta name="description" content="Tune the mirrors, steady the crystal, and restore an ancient celestial machine.">
+  <title>Orrery Catoptric — G1194</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="game-shell">
+    <header class="topbar">
+      <a class="wordmark" href="#" aria-label="Orrery Catoptric home">
+        <span class="brand-mark" aria-hidden="true">✧</span>
+        <span>ASTRAL <b>WORKSHOP</b></span>
+      </a>
+      <div class="topbar-center"><span class="live-dot"></span> FIELD OPERATION <span class="topbar-divider">/</span> <span id="header-mission">G1194 · ORRERY CATOPTRIC</span></div>
+      <button class="icon-button sound-toggle" id="sound-button" type="button" aria-label="Turn sound off" title="Sound on">♫ <span>SOUND ON</span></button>
+    </header>
+
+    <section class="game-layout" aria-label="Orrery Catoptric game">
+      <section class="play-column">
+        <div class="mission-strip">
+          <div class="mission-name"><span class="eyebrow">CURRENT EXPEDITION</span><strong id="level-heading">THE CELESTIAL ENGINE</strong></div>
+          <div class="mission-progress"><span class="eyebrow">RESTORATION</span><span class="progress-label" id="progress-label">Awaiting ignition</span><div class="progress-track"><span id="mission-progress"></span></div></div>
+          <button class="pause-button" id="pause-button" type="button" aria-label="Pause game" title="Pause (Esc)" hidden>Ⅱ</button>
+        </div>
+        <div class="canvas-wrap">
+          <canvas id="game-canvas" width="1000" height="680" aria-label="Interactive celestial orrery. Select and rotate mirrors, and balance the crystal."></canvas>
+          <div class="canvas-vignette" aria-hidden="true"></div>
+          <div class="tutorial-banner" id="tutorial-banner" hidden></div>
+          <div class="canvas-caption" id="canvas-caption"><span class="caption-glyph">✦</span> AN ANCIENT MACHINE, WAITING FOR THE LIGHT</div>
+          <div class="selection-chip" id="selection-chip" hidden>Mirror <b id="selected-mirror">I</b> <span>·</span> Q / E TO TUNE</div>
+        </div>
+        <div class="control-legend">
+          <div><kbd>CLICK</kbd><span>Select mirror</span></div>
+          <div><kbd>Q</kbd><kbd>E</kbd><span>Rotate mirror</span></div>
+          <div><kbd>←</kbd><kbd>→</kbd><kbd>A</kbd><kbd>D</kbd><span>Balance crystal</span></div>
+          <div><kbd>SPACE</kbd><span>Pause</span></div>
+        </div>
+      </section>
+
+      <aside class="dashboard" aria-label="Mission dashboard">
+        <section class="resource-panel">
+          <div class="panel-heading"><span>FLIGHT INSTRUMENTS</span><span class="panel-index">01 — 03</span></div>
+          <div class="resource-item" id="energy-resource">
+            <div class="resource-title"><span class="resource-icon sun-icon">☼</span><span>SOLAR ENERGY<small>Reserve / beam tuning</small></span><b id="energy-value">—</b></div>
+            <div class="meter"><span id="energy-meter" class="meter-fill energy-fill"></span></div>
+          </div>
+          <div class="resource-item" id="stability-resource">
+            <div class="resource-title"><span class="resource-icon crystal-icon">◇</span><span>CRYSTAL STABILITY<small>Payload equilibrium</small></span><b id="stability-value">—</b></div>
+            <div class="meter"><span id="stability-meter" class="meter-fill stability-fill"></span></div>
+          </div>
+          <div class="resource-item" id="power-resource">
+            <div class="resource-title"><span class="resource-icon power-icon">⌁</span><span>MECHANICAL POWER<small>Clockwork reserve</small></span><b id="power-value">—</b></div>
+            <div class="meter"><span id="power-meter" class="meter-fill power-fill"></span></div>
+          </div>
+        </section>
+
+        <section class="objective-panel">
+          <div class="panel-heading"><span>MISSION DIRECTIVE</span><span class="target-icon">◎</span></div>
+          <h2 id="objective-title">Await the signal</h2>
+          <p id="objective-copy">The observatory is dormant. Begin an expedition to bring its ancient mechanism to life.</p>
+          <div class="receiver-list" id="receiver-list"></div>
+        </section>
+
+        <section class="telemetry-panel">
+          <div class="panel-heading"><span>ORBITAL TELEMETRY</span><span class="telemetry-live"><i></i> LIVE</span></div>
+          <div class="telemetry-line"><span>ORRERY PHASE</span><b id="phase-value">—</b></div>
+          <div class="telemetry-line"><span>CRYSTAL DRIFT</span><b id="drift-value">—</b></div>
+          <div class="event-alert" id="event-alert"><span>✧</span><span id="event-text">All orbital paths nominal</span></div>
+        </section>
+
+        <div class="side-actions">
+          <button class="text-button" id="restart-button" type="button" hidden>↻ RESTART EXPEDITION</button>
+          <span class="high-score">BEST <b id="high-score">000000</b></span>
+        </div>
+        <div class="dashboard-footer">OBSERVATORY ARCHIVE <span>·</span> VOL. G1194</div>
+      </aside>
+    </section>
+
+    <footer class="site-footer"><span>DESIGNED FOR THE PATIENT EYE</span><span>✧</span><span>NO TWO ORBITS THE SAME</span><span class="footer-right">© ASTRAL WORKSHOP · 1894 / 2025</span></footer>
+
+    <div class="screen-layer" id="screen-layer" aria-live="polite"></div>
+    <div class="toast" id="toast" role="status" aria-live="assertive"></div>
+  </main>
+  <script src="game.js"></script>
+</body>
+</html>

@@ -1,0 +1,903 @@
+(() => {
+  'use strict';
+
+  const canvas = document.getElementById('game-canvas');
+  const ctx = canvas.getContext('2d');
+  const $ = (id) => document.getElementById(id);
+  const ui = {
+    layer: $('screen-layer'), title: $('level-heading'), headerMission: $('header-mission'),
+    objective: $('objective-title'), objectiveCopy: $('objective-copy'), receivers: $('receiver-list'),
+    progress: $('mission-progress'), progressLabel: $('progress-label'), energy: $('energy-meter'),
+    stability: $('stability-meter'), power: $('power-meter'), energyValue: $('energy-value'),
+    stabilityValue: $('stability-value'), powerValue: $('power-value'), phase: $('phase-value'),
+    drift: $('drift-value'), eventAlert: $('event-alert'), eventText: $('event-text'),
+    pause: $('pause-button'), restart: $('restart-button'), sound: $('sound-button'),
+    highScore: $('high-score'), caption: $('canvas-caption'), selection: $('selection-chip'),
+    selectedMirror: $('selected-mirror'), toast: $('toast')
+  };
+
+  const LEVELS = [
+    { name: 'FIRST LIGHT', short: 'One mirror · one receiver', mirrors: 1, receivers: 1, charges: [5], duration: 78, energy: 100, power: 100, drift: 0.36, orbit: 0.32, tilt: 0.34, retrograde: false },
+    { name: 'CELESTIAL ALIGNMENT', short: 'Two mirrors · twin receivers', mirrors: 2, receivers: 2, charges: [5, 5], duration: 92, energy: 96, power: 100, drift: 0.52, orbit: 0.42, tilt: 0.42, retrograde: false },
+    { name: 'RETROGRADE CHAOS', short: 'Reversing orbits · two receivers', mirrors: 2, receivers: 2, charges: [6, 6], duration: 105, energy: 100, power: 100, drift: 0.68, orbit: 0.60, tilt: 0.53, retrograde: true },
+    { name: 'CRYSTAL INSTABILITY', short: 'Sensitive payload · three receivers', mirrors: 3, receivers: 3, charges: [6, 6, 6], duration: 112, energy: 100, power: 100, drift: 0.88, orbit: 0.70, tilt: 0.72, retrograde: true },
+    { name: 'THE GRAND ORRERY', short: 'All systems · three receivers', mirrors: 3, receivers: 3, charges: [8, 8, 8], duration: 124, energy: 100, power: 100, drift: 1.04, orbit: 0.86, tilt: 0.80, retrograde: true }
+  ];
+
+  const COLORS = {
+    gold: '#d8b875', goldHi: '#f1d899', orange: '#ffac62', cyan: '#73d9dc',
+    violet: '#a18ee4', ivory: '#eee1c5', dim: 'rgba(190,177,144,.34)'
+  };
+  const C = { x: 500, y: 326 };
+  let state = 'menu';
+  let levelIndex = 0;
+  let game = null;
+  let selected = 0;
+  let lastTime = 0;
+  let elapsed = 0;
+  let animationId = 0;
+  let soundOn = true;
+  let audio = null;
+  let toastTimer = 0;
+  let particles = [];
+  let stars = [];
+  let banner = '';
+  let bannerTimer = 0;
+  let totalScore = 0;
+  let unlockedLevel = 0;
+  let tutorialStep = -1;
+  let lastScore = Number(localStorage.getItem('orreryHighScore') || 0);
+
+  const RECEIVER_ANGLES = [-0.52, 2.67, -2.50];
+  const ROMAN = ['I', 'II', 'III'];
+
+  function init() {
+    $('high-score').textContent = String(lastScore).padStart(6, '0');
+    makeStars();
+    bindEvents();
+    showMenu();
+    requestAnimationFrame(loop);
+  }
+
+  function makeStars() {
+    let seed = 1194;
+    const random = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+    stars = Array.from({ length: 155 }, () => ({
+      x: random() * 1000, y: random() * 680, r: .35 + random() * 1.25,
+      phase: random() * Math.PI * 2, speed: .4 + random() * 1.6
+    }));
+  }
+
+  function bindEvents() {
+    canvas.addEventListener('pointerdown', handleCanvasPointer);
+    window.addEventListener('keydown', handleKey);
+    window.addEventListener('keyup', handleKeyUp);
+    $('sound-button').addEventListener('click', toggleSound);
+    $('pause-button').addEventListener('click', () => state === 'playing' ? pauseGame() : state === 'paused' ? resumeGame() : null);
+    $('restart-button').addEventListener('click', () => startLevel(levelIndex));
+    window.addEventListener('resize', () => { if (game) drawScene(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'playing') pauseGame(); });
+  }
+
+  function setScreen(html, wide) {
+    ui.layer.innerHTML = `<section class="modal-card${wide ? ' wide' : ''}">${html}</section>`;
+    ui.layer.classList.add('visible');
+    ui.layer.querySelectorAll('[data-action]').forEach((button) => {
+      button.addEventListener('click', () => handleAction(button.dataset.action, button.dataset.level));
+    });
+  }
+  function hideScreen() {
+    ui.layer.classList.remove('visible');
+    window.setTimeout(() => { if (!ui.layer.classList.contains('visible')) ui.layer.innerHTML = ''; }, 260);
+  }
+
+  function showMenu() {
+    state = 'menu';
+    ui.pause.hidden = true;
+    ui.restart.hidden = true;
+    ui.title.textContent = 'THE CELESTIAL ENGINE';
+    ui.objective.textContent = 'Await the signal';
+    ui.objectiveCopy.textContent = 'The observatory is dormant. Begin an expedition to bring its ancient mechanism to life.';
+    ui.progressLabel.textContent = 'Awaiting ignition';
+    ui.progress.style.width = '0%';
+    ui.headerMission.textContent = 'G1194 · ORRERY CATOPTRIC';
+    ui.caption.innerHTML = '<span class="caption-glyph">✦</span> AN ANCIENT MACHINE, WAITING FOR THE LIGHT';
+    ui.receivers.innerHTML = '';
+    updateResources(null);
+    setScreen(`
+      <div class="modal-kicker">G1194 &nbsp;·&nbsp; FIELD MANUAL 01</div>
+      <h1>ORRERY<br><span>CATOPTRIC</span></h1>
+      <p class="modal-copy">An ancient celestial engine has fallen dark. Bend sunlight through its turning mirrors, balance the crystal heart, and bring the observatory back to life.</p>
+      <div class="modal-divider"></div>
+      <div class="modal-actions">
+        <button class="primary-button" data-action="start">✧ &nbsp; BEGIN EXPEDITION</button>
+        <button class="secondary-button" data-action="howto">HOW TO PLAY</button>
+        <button class="secondary-button" data-action="levels">CHOOSE A CONSTELLATION</button>
+      </div>
+      <div class="modal-kicker" style="margin-top:22px;font-size:8px;color:#687582;letter-spacing:.13em">FIVE MISSIONS &nbsp; / &nbsp; ONE FRAGILE CRYSTAL</div>`);
+  }
+
+  function showHowTo(from = 'menu') {
+    setScreen(`
+      <div class="modal-kicker">THE ASTRONOMER'S FIELD GUIDE</div>
+      <h2>How to play</h2>
+      <p class="modal-copy">Every receiver must be charged before the clockwork runs out. Keep the crystal near the beam's center while the moving planets disturb its balance.</p>
+      <div class="instructions">
+        <div class="instruction-card"><strong>01 / AIM THE LIGHT</strong><span>Select a brass mirror on the orrery. Rotate its surface until the reflected beam reaches a receiver. A cyan beam means the mirror is charging it.</span></div>
+        <div class="instruction-card"><strong>02 / TUNE CAREFULLY</strong><span>Click a mirror to select it; tap again to nudge. Use Q / E to rotate. Every adjustment costs a little solar energy.</span></div>
+        <div class="instruction-card"><strong>03 / STEADY THE HEART</strong><span>Hold A / D or use the arrow keys to counter the beam's tilt. The crystal drifts on its own; recenter it to restore stability.</span></div>
+        <div class="instruction-card"><strong>04 / WATCH THE SKY</strong><span>Retrograde warnings precede orbital reversals. Planetary motion shifts beam paths and destabilizes the payload. Pause with Space or Esc.</span></div>
+      </div>
+      <div class="modal-divider"></div>
+      <p class="modal-copy" style="font-size:10px">Solar energy powers adjustments. Mechanical power falls with time and surges during reversals. A depleted reserve or shattered crystal ends the mission.</p>
+      <div class="inline-actions"><button class="primary-button" data-action="${from === 'menu' ? 'start' : from === 'paused' ? 'pause' : 'back'}">${from === 'menu' ? 'UNDERSTOOD · BEGIN' : from === 'paused' ? 'BACK TO PAUSE MENU' : 'BACK TO EXPEDITION'}</button><button class="secondary-button" data-action="${from === 'menu' ? 'menu' : 'resume'}">${from === 'menu' ? 'MAIN MENU' : 'RESUME'}</button></div>`, true);
+  }
+
+  function showLevels() {
+    const cards = LEVELS.map((item, index) => {
+      const locked = index > unlockedLevel;
+      return `<button class="level-button" data-action="level" data-level="${index}" ${locked ? 'disabled' : ''}><b>${String(index + 1).padStart(2, '0')} / ${item.name}${locked ? ' · LOCKED' : ''}</b><span>${item.short}</span></button>`;
+    }).join('');
+    setScreen(`<div class="modal-kicker">CHART YOUR EXPEDITION</div><h2>Choose a constellation</h2><p class="modal-copy">Complete a mission to unlock the next orbit. Your score carries across the full restoration.</p><div class="level-grid">${cards}</div><div class="inline-actions"><button class="secondary-button" data-action="menu">BACK TO MAIN MENU</button></div>`, true);
+  }
+
+  function handleAction(action, level) {
+    if (action === 'start') { totalScore = 0; startLevel(0); }
+    else if (action === 'level') { totalScore = 0; startLevel(Number(level)); }
+    else if (action === 'howto') showHowTo(state === 'paused' ? 'paused' : 'menu');
+    else if (action === 'levels') showLevels();
+    else if (action === 'menu') showMenu();
+    else if (action === 'back') hideScreen();
+    else if (action === 'resume') resumeGame();
+    else if (action === 'pause') showPauseMenu();
+    else if (action === 'retry') startLevel(levelIndex);
+    else if (action === 'next') startLevel(levelIndex + 1);
+    else if (action === 'again') { totalScore = 0; startLevel(0); }
+  }
+
+  function startLevel(index) {
+    if (index < 0 || index >= LEVELS.length) return;
+    levelIndex = index;
+    const config = LEVELS[index];
+    game = {
+      cfg: config, timeLeft: config.duration, energy: config.energy, stability: 100, power: config.power,
+      crystalX: 0, crystalV: 0, control: 0, beamTilt: 0, orbitalPhase: 0, elapsed: 0,
+      mirrors: Array.from({ length: config.mirrors }, (_, i) => ({
+        angle: initialMirrorAngle(i, config.mirrors, i % config.receivers) - .20,
+        radius: 150 + (i % 2) * 28,         phase: (Math.PI * 2 * i / config.mirrors) - Math.PI / 2,
+        target: i % config.receivers, charge: 0, hit: false, lastHit: false
+      })),
+      receivers: Array.from({ length: config.receivers }, (_, i) => ({
+        angle: RECEIVER_ANGLES[i], charge: 0, needed: config.charges[i], radius: 268
+      })),
+      arms: [
+        { radius: 104, angle: -1.15, speed: .28, width: 3, planet: 'cyan' },
+        { radius: 124, angle: 1.42, speed: -.19, width: 2, planet: 'violet' },
+        { radius: 88, angle: 2.76, speed: .38, width: 2, planet: 'gold' }
+      ],
+      reversalAt: config.retrograde ? 17 + Math.random() * 5 : Infinity,
+      warningAt: config.retrograde ? 13 + Math.random() * 5 : Infinity,
+      reversing: false, reverseTime: 0, eventIndex: 0, tunedAt: 0,
+      score: 0, complete: false
+    };
+    particles = [];
+    selected = 0;
+    tutorialStep = index === 0 ? 0 : -1;
+    elapsed = 0;
+    banner = index === 0 ? 'FIRST LIGHT' : config.name;
+    bannerTimer = 2.2;
+    ui.title.textContent = `LEVEL ${index + 1} — ${config.name}`;
+    ui.headerMission.textContent = `G1194 · EXPEDITION ${String(index + 1).padStart(2, '0')}`;
+    ui.objective.textContent = index === 0 ? 'Awaken the first receiver' : `Charge ${config.receivers} solar receiver${config.receivers > 1 ? 's' : ''}`;
+    ui.objectiveCopy.textContent = `Direct reflected light into every receiver. Keep the crystal centered for ${config.receivers > 1 ? 'each' : 'the'} full charge cycle.`;
+    ui.caption.innerHTML = '<span class="caption-glyph">✦</span> SELECT A MIRROR · AIM THE REFLECTED BEAM';
+    ui.pause.hidden = false;
+    ui.pause.textContent = 'Ⅱ';
+    ui.restart.hidden = false;
+    ui.selection.hidden = config.mirrors < 2;
+    hideScreen();
+    state = 'playing';
+    updateTutorial();
+    renderReceivers();
+    showToast(index === 0 ? 'MISSION START · FOLLOW THE BEAM' : `EXPEDITION ${index + 1} · KEEP THE LIGHT ALIVE`);
+    updateResources(game);
+    playTone(440, .08, 'sine', .035);
+  }
+
+  function pauseGame() {
+    if (state !== 'playing') return;
+    state = 'paused';
+    ui.pause.textContent = '▶';
+    showPauseMenu();
+  }
+  function showPauseMenu() {
+    setScreen(`<div class="modal-kicker">EXPEDITION PAUSED</div><h2>Hold the orbit</h2><p class="modal-copy">Your reserves are safe while the observatory is paused.</p><div class="inline-actions"><button class="primary-button" data-action="resume">RESUME EXPEDITION</button><button class="secondary-button" data-action="retry">RESTART LEVEL</button><button class="secondary-button" data-action="howto">FIELD GUIDE</button><button class="secondary-button" data-action="menu">QUIT TO MENU</button></div>`);
+  }
+  function resumeGame() {
+    if (state !== 'paused') return;
+    hideScreen();
+    state = 'playing';
+    ui.pause.textContent = 'Ⅱ';
+  }
+
+  function handleKey(event) {
+    const key = event.key.toLowerCase();
+    if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', ' '].includes(key)) event.preventDefault();
+    if (state === 'playing') {
+      if (key === 'escape' || key === ' ') { pauseGame(); return; }
+      if (key === 'q') rotateMirror(-1);
+      else if (key === 'e') rotateMirror(1);
+      else if (key === 'a' || key === 'arrowleft') game.control = -1;
+      else if (key === 'd' || key === 'arrowright') game.control = 1;
+      else if (key === 'arrowdown') game.control = -1;
+      else if (key === 'arrowup') game.control = 1;
+      else if (key >= '1' && key <= '3') selectMirror(Number(key) - 1);
+    } else if (state === 'paused' && (key === 'escape' || key === ' ' || key === 'enter')) resumeGame();
+  }
+
+  function handleKeyUp(event) {
+    if (!game || state !== 'playing') return;
+    const key = event.key.toLowerCase();
+    if (['a', 'd', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(key)) game.control = 0;
+  }
+
+  function handleCanvasPointer(event) {
+    if (!game || (state !== 'playing' && state !== 'menu')) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = (event.clientX - rect.left) * canvas.width / rect.width;
+    const y = (event.clientY - rect.top) * canvas.height / rect.height;
+    if (state !== 'playing') return;
+    let closest = -1, distance = Infinity;
+    game.mirrors.forEach((mirror, i) => {
+      const p = mirrorPosition(mirror);
+      const d = Math.hypot(x - p.x, y - p.y);
+      if (d < distance) { distance = d; closest = i; }
+    });
+    if (closest >= 0 && distance < 35) {
+      if (selected === closest && tutorialStep === 0) selectMirror(closest);
+      else if (selected === closest) rotateMirror(event.shiftKey ? -1 : 1);
+      else selectMirror(closest);
+      return;
+    }
+    if (Math.abs(x - C.x) < 225 && y > 535 && y < 645) {
+      game.control = Math.sign(x - C.x);
+      game.controlRelease = .3;
+    }
+  }
+
+  function selectMirror(index) {
+    if (!game || index < 0 || index >= game.mirrors.length) return;
+    selected = index;
+    if (tutorialStep === 0) {
+      tutorialStep = 1;
+      updateTutorial();
+    }
+    ui.selection.hidden = game.mirrors.length < 2;
+    ui.selectedMirror.textContent = ROMAN[index];
+    playTone(520 + index * 80, .045, 'sine', .022);
+    drawScene();
+  }
+
+  function rotateMirror(direction) {
+    if (!game || state !== 'playing') return;
+    const mirror = game.mirrors[selected];
+    if (!mirror || game.energy < 1.2 || game.power <= 0) {
+      showToast('LOW SOLAR RESERVE · WAIT FOR A CHARGE');
+      return;
+    }
+    mirror.angle = normalizeAngle(mirror.angle + direction * .075);
+    game.energy = Math.max(0, game.energy - 1.25);
+    game.power = Math.max(0, game.power - .12);
+    game.tunedAt = game.elapsed;
+    if (tutorialStep === 1) {
+      tutorialStep = 2;
+      updateTutorial();
+    }
+    spawnSparks(mirrorPosition(mirror), COLORS.goldHi, 3);
+    playTone(280 + Math.random() * 90, .035, 'triangle', .025);
+    updateResources(game);
+    drawScene();
+  }
+
+  function toggleSound() {
+    soundOn = !soundOn;
+    ui.sound.innerHTML = `${soundOn ? '♫' : '♪'} <span>SOUND ${soundOn ? 'ON' : 'OFF'}</span>`;
+    ui.sound.title = soundOn ? 'Sound on' : 'Sound off';
+    ui.sound.setAttribute('aria-label', soundOn ? 'Turn sound off' : 'Turn sound on');
+    if (soundOn) playTone(520, .08, 'sine', .035);
+  }
+
+  function loop(now) {
+    const dt = Math.min((now - (lastTime || now)) / 1000, .04);
+    lastTime = now;
+    elapsed += dt;
+    if (state === 'playing' && game) update(dt);
+    updateParticles(dt);
+    drawScene();
+    requestAnimationFrame(loop);
+  }
+
+  function update(dt) {
+    const g = game;
+    const cfg = g.cfg;
+    g.elapsed += dt;
+    g.timeLeft -= dt;
+    g.orbitalPhase += dt * cfg.orbit;
+    if (g.controlRelease > 0) {
+      g.controlRelease -= dt;
+      if (g.controlRelease <= 0) g.control = 0;
+    }
+    if (tutorialStep === 2 && Math.abs(g.control) > 0) {
+      tutorialStep = 3;
+      updateTutorial();
+    }
+    const reversalRemaining = g.reversalAt - g.elapsed;
+    if (cfg.retrograde && !g.reversing && reversalRemaining <= 0) triggerRetrograde();
+    else if (cfg.retrograde && !g.reversing && reversalRemaining <= 4 && reversalRemaining > 0) {
+      ui.eventAlert.classList.add('warning');
+      ui.eventText.textContent = `RETROGRADE IN ${Math.ceil(reversalRemaining)}s · brace the crystal`;
+    } else if (!g.reversing) {
+      ui.eventAlert.classList.remove('warning');
+      ui.eventText.textContent = cfg.retrograde ? 'Reversal windows approaching' : 'All orbital paths nominal';
+    }
+    if (g.reversing) {
+      g.reverseTime -= dt;
+      if (g.reverseTime <= 0) {
+        g.reversing = false;
+        g.reversalAt = g.elapsed + 21 + Math.random() * 10;
+        ui.eventAlert.classList.remove('warning');
+        ui.eventText.textContent = 'Orbital paths realigned';
+      }
+    }
+    const disturbance = Math.sin(g.elapsed * 1.3) * .46 + Math.sin(g.elapsed * .63 + 1.2) * .31 + (g.reversing ? Math.sin(g.elapsed * 8) * .62 : 0);
+    g.beamTilt += (disturbance * cfg.tilt - g.beamTilt) * dt * 1.8;
+    const targetX = g.control * 1.32;
+    g.crystalV += (g.beamTilt + targetX - g.crystalX * .045) * cfg.drift * dt;
+    g.crystalV *= Math.pow(.982, dt * 60);
+    g.crystalX = clamp(g.crystalX + g.crystalV * dt, -1.45, 1.45);
+    const offCenter = Math.abs(g.crystalX);
+    const centered = offCenter < .25;
+    g.stability += (centered ? 1.8 : -(.65 + offCenter * 1.9)) * dt;
+    if (centered && Math.abs(g.beamTilt) < .24) g.stability += .48 * dt;
+    g.stability = clamp(g.stability, 0, 100);
+    g.power -= (100 / cfg.duration) * dt * (g.reversing ? 1.55 : 1);
+    g.energy -= .14 * dt;
+    g.mirrors.forEach((mirror) => {
+      const pos = mirrorPosition(mirror);
+      const receiver = g.receivers[mirror.target];
+      const hit = isAligned(mirror, receiver);
+      mirror.hit = hit;
+      if (hit) {
+        receiver.charge = Math.min(receiver.needed, receiver.charge + dt * (centered ? 1 : .72));
+        g.energy = Math.min(100, g.energy + dt * .34);
+        g.power = Math.min(100, g.power + dt * .09);
+        if (!mirror.lastHit) { spawnSparks(pos, COLORS.cyan, 9); playTone(680, .12, 'sine', .018); }
+      } else if (receiver.charge < receiver.needed) receiver.charge = Math.max(0, receiver.charge - dt * .035);
+      mirror.lastHit = hit;
+    });
+    g.energy = clamp(g.energy, 0, 100);
+    g.power = clamp(g.power, 0, 100);
+    const complete = g.receivers.every((receiver) => receiver.charge >= receiver.needed);
+    updateResources(g);
+    renderReceivers();
+    updateTelemetry(g, disturbance);
+    if (complete) finishLevel();
+    else if (g.stability <= 0) endGame('stability');
+    else if (g.energy <= 0) endGame('energy');
+    else if (g.power <= 0 || g.timeLeft <= 0) endGame('power');
+  }
+
+  function triggerRetrograde() {
+    game.reversing = true;
+    game.reverseTime = 6.5;
+    game.eventIndex += 1;
+    game.arms.forEach((arm) => { if (Math.random() < .72) arm.speed *= -1; });
+    game.mirrors.forEach((mirror, i) => {
+      mirror.angle = normalizeAngle(mirror.angle + (i % 2 ? -.16 : .14));
+      mirror.phase += .12;
+    });
+    game.stability = Math.max(0, game.stability - 8);
+    game.power = Math.max(0, game.power - 7);
+    ui.eventAlert.classList.add('warning');
+    ui.eventText.textContent = 'RETROGRADE · orbital paths reversing!';
+    banner = 'RETROGRADE';
+    bannerTimer = 2.1;
+    for (let i = 0; i < 32; i++) spawnSparks({ x: C.x + (Math.random() - .5) * 280, y: C.y + (Math.random() - .5) * 280 }, i % 2 ? COLORS.violet : COLORS.orange, 1);
+    playTone(170, .42, 'sawtooth', .035);
+  }
+
+  function mirrorPosition(mirror) {
+    return {
+      x: C.x + Math.cos(mirror.phase) * mirror.radius,
+      y: C.y + Math.sin(mirror.phase) * mirror.radius
+    };
+  }
+
+  function initialMirrorAngle(index, mirrorCount, receiverIndex) {
+    const phase = Math.PI * 2 * index / mirrorCount - Math.PI / 2;
+    const radius = 150 + (index % 2) * 28;
+    const px = C.x + Math.cos(phase) * radius;
+    const py = C.y + Math.sin(phase) * radius;
+    const receiver = RECEIVER_ANGLES[receiverIndex];
+    const tx = C.x + Math.cos(receiver) * 268;
+    const ty = C.y + Math.sin(receiver) * 268;
+    const incoming = Math.atan2(py - C.y, px - C.x);
+    const outgoing = Math.atan2(ty - py, tx - px);
+    return normalizeAngle((incoming + outgoing) / 2);
+  }
+
+  function updateTutorial() {
+    const panel = $('tutorial-banner');
+    const messages = [
+      ['STEP 1 · SELECT A MIRROR', 'Click the brass mirror at the edge of the inner orbit.'],
+      ['STEP 2 · BEND THE SUNLIGHT', 'Press E to tune the mirror until its amber beam turns cyan at the receiver.'],
+      ['STEP 3 · STEADY THE CRYSTAL', 'Hold A / D or ← / → to counter the beam tilt and bring the crystal back to center.'],
+      ['TUTORIAL COMPLETE', 'Keep the beam aligned and the crystal centered until the receiver fills.']
+    ];
+    if (tutorialStep < 0 || !game || levelIndex !== 0 || state !== 'playing') {
+      panel.hidden = true;
+      return;
+    }
+    const [heading, text] = messages[Math.min(tutorialStep, messages.length - 1)];
+    panel.innerHTML = `<strong>${heading}</strong><span>${text}</span>`;
+    panel.hidden = false;
+    if (tutorialStep === 3) {
+      window.setTimeout(() => {
+        if (tutorialStep === 3) { tutorialStep = -1; panel.hidden = true; }
+      }, 4200);
+    }
+  }
+
+  function beamDirection(mirror, point) {
+    const incoming = Math.atan2(point.y - C.y, point.x - C.x);
+    return normalizeAngle(2 * mirror.angle - incoming);
+  }
+
+  function isAligned(mirror, receiver) {
+    const p = mirrorPosition(mirror);
+    const out = beamDirection(mirror, p);
+    const target = { x: C.x + Math.cos(receiver.angle) * receiver.radius, y: C.y + Math.sin(receiver.angle) * receiver.radius };
+    const desired = Math.atan2(target.y - p.y, target.x - p.x);
+    return Math.abs(angleDifference(out, desired)) < .105;
+  }
+
+  function receiverProgress() {
+    if (!game) return 0;
+    const full = game.receivers.reduce((sum, r) => sum + r.needed, 0);
+    return game.receivers.reduce((sum, r) => sum + r.charge, 0) / full;
+  }
+
+  function updateResources(g) {
+    const vals = g ? [g.energy, g.stability, g.power] : [0, 0, 0];
+    const bars = [ui.energy, ui.stability, ui.power];
+    const labels = [ui.energyValue, ui.stabilityValue, ui.powerValue];
+    vals.forEach((v, i) => {
+      bars[i].style.width = `${v}%`;
+      labels[i].textContent = g ? `${Math.ceil(v)}%` : '—';
+      bars[i].parentElement.parentElement.classList.toggle('low', g && v < 25);
+    });
+    if (g) {
+      const progress = receiverProgress();
+      ui.progress.style.width = `${progress * 100}%`;
+      ui.progressLabel.textContent = `${Math.floor(progress * 100)}% · ${Math.ceil(g.timeLeft)}s remaining`;
+    } else {
+      ui.progress.style.width = '0%';
+    }
+  }
+
+  function updateTelemetry(g, disturbance) {
+    ui.phase.textContent = `${Math.round(((g.orbitalPhase % (Math.PI * 2)) / (Math.PI * 2)) * 360)}°`;
+    ui.drift.textContent = `${g.crystalX >= 0 ? '+' : ''}${g.crystalX.toFixed(2)} ${Math.abs(g.crystalX) < .25 ? '· STABLE' : '· CORRECT'}`;
+    ui.drift.style.color = Math.abs(g.crystalX) < .25 ? '#8dd8b7' : Math.abs(g.crystalX) > 1 ? '#ef9d77' : '#c1b590';
+    if (!g.cfg.retrograde) ui.eventText.textContent = `Tidal load ${Math.abs(disturbance * g.cfg.tilt).toFixed(2)} · paths nominal`;
+  }
+
+  function renderReceivers() {
+    if (!game) return;
+    ui.receivers.innerHTML = game.receivers.map((r, i) => {
+      const pct = Math.floor(r.charge / r.needed * 100);
+      const charged = pct >= 100;
+      return `<div class="receiver-row${charged ? ' charged' : ''}"><span>✧ RECEIVER ${String(i + 1).padStart(2, '0')}</span><b>${charged ? 'CHARGED' : `${pct}%`}</b></div>`;
+    }).join('');
+  }
+
+  function finishLevel() {
+    if (state !== 'playing') return;
+    state = 'levelComplete';
+    const g = game;
+    const timeBonus = Math.max(0, Math.round(g.timeLeft * 13));
+    const stabilityBonus = Math.round(g.stability * 8);
+    const energyBonus = Math.round(g.energy * 4);
+    const levelScore = 850 + timeBonus + stabilityBonus + energyBonus;
+    totalScore += levelScore;
+    unlockedLevel = Math.max(unlockedLevel, Math.min(LEVELS.length - 1, levelIndex + 1));
+    ui.pause.hidden = true;
+    ui.progress.style.width = '100%';
+    ui.progressLabel.textContent = 'Receiver array charged';
+    ui.caption.innerHTML = '<span class="caption-glyph">✦</span> THE LIGHT HAS FOUND ITS WAY HOME';
+    playChord();
+    for (let i = 0; i < 42; i++) spawnSparks({ x: C.x + (Math.random() - .5) * 340, y: C.y + (Math.random() - .5) * 300 }, i % 3 ? COLORS.goldHi : COLORS.cyan, 1);
+    const last = levelIndex === LEVELS.length - 1;
+    if (last) {
+      saveScore(totalScore);
+      setScreen(`<div class="modal-kicker">THE FIVE ORBITS RESTORED</div><h1 style="font-size:clamp(28px,5vw,43px)">GRAND ORRERY<br><span>RESTORED!</span></h1><p class="modal-copy">The crystal sings. Every receiver is alight, and the old observatory turns once more beneath the stars.</p><div class="modal-score">${totalScore.toLocaleString()}</div><div class="modal-kicker" style="margin-top:5px;color:#788493">FINAL RESTORATION SCORE</div><div class="modal-divider"></div><div class="inline-actions"><button class="primary-button" data-action="again">PLAY AGAIN</button><button class="secondary-button" data-action="menu">MAIN MENU</button></div>`);
+    } else {
+      setScreen(`<div class="modal-kicker">LEVEL ${levelIndex + 1} COMPLETE</div><h2>${LEVELS[levelIndex].name}</h2><p class="modal-copy">All receivers are resonating. The crystal held steady through a beautiful alignment.</p><div class="modal-score">+${levelScore.toLocaleString()}</div><div class="modal-kicker" style="margin-top:5px;color:#788493">RESTORATION SCORE &nbsp; ${totalScore.toLocaleString()}</div><div class="inline-actions"><button class="primary-button" data-action="next">NEXT ORBIT &nbsp; →</button><button class="secondary-button" data-action="retry">REPLAY LEVEL</button></div>`);
+    }
+  }
+
+  function endGame(reason) {
+    if (state !== 'playing') return;
+    state = 'gameover';
+    ui.pause.hidden = true;
+    const message = reason === 'stability'
+      ? ['THE CRYSTAL SHATTERED', 'The payload drifted beyond recovery. Counter the beam tilt and keep the crystal close to the fulcrum.']
+      : reason === 'energy'
+        ? ['SOLAR RESERVE DEPLETED', 'There was not enough energy left to tune the mirrors. Let aligned receivers replenish the reserve.']
+        : ['CLOCKWORK FALLEN SILENT', 'Mechanical power ran out before the receiver array could be charged. Keep the light moving.'];
+    playTone(115, .45, 'triangle', .045);
+    setScreen(`<div class="modal-kicker">EXPEDITION ${String(levelIndex + 1).padStart(2, '0')} · SIGNAL LOST</div><h2>${message[0]}</h2><p class="modal-copy">${message[1]}</p><div class="modal-divider"></div><div class="inline-actions"><button class="primary-button" data-action="retry">RETRY THIS LEVEL</button><button class="secondary-button" data-action="menu">MAIN MENU</button></div>`);
+  }
+
+  function saveScore(score) {
+    if (score > lastScore) {
+      lastScore = score;
+      localStorage.setItem('orreryHighScore', String(lastScore));
+      ui.highScore.textContent = String(lastScore).padStart(6, '0');
+    }
+  }
+
+  function showToast(message) {
+    ui.toast.textContent = message;
+    ui.toast.classList.add('visible');
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => ui.toast.classList.remove('visible'), 1900);
+  }
+
+  function playTone(freq, duration, type, volume) {
+    if (!soundOn) return;
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      if (audio.state === 'suspended') audio.resume();
+      const oscillator = audio.createOscillator();
+      const gain = audio.createGain();
+      oscillator.type = type || 'sine';
+      oscillator.frequency.setValueAtTime(freq, audio.currentTime);
+      gain.gain.setValueAtTime(volume || .025, audio.currentTime);
+      gain.gain.exponentialRampToValueAtTime(.001, audio.currentTime + duration);
+      oscillator.connect(gain); gain.connect(audio.destination);
+      oscillator.start(); oscillator.stop(audio.currentTime + duration);
+    } catch (error) {
+      soundOn = false;
+      ui.sound.innerHTML = '♪ <span>SOUND OFF</span>';
+    }
+  }
+  function playChord() {
+    playTone(440, .34, 'sine', .035);
+    window.setTimeout(() => playTone(554, .36, 'sine', .027), 100);
+    window.setTimeout(() => playTone(660, .55, 'sine', .025), 200);
+  }
+
+  function spawnSparks(point, color, count) {
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 25 + Math.random() * 85;
+      particles.push({ x: point.x, y: point.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, life: .35 + Math.random() * .65, max: .35 + Math.random() * .65, color, size: 1 + Math.random() * 2.2 });
+    }
+  }
+  function updateParticles(dt) {
+    particles.forEach((p) => { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .985; p.vy *= .985; p.life -= dt; });
+    particles = particles.filter((p) => p.life > 0);
+  }
+
+  function drawScene() {
+    if (!ctx) return;
+    ctx.clearRect(0, 0, 1000, 680);
+    drawBackdrop();
+    drawMachine();
+    drawRays();
+    drawBalanceBeam();
+    drawParticles();
+    if (bannerTimer > 0) {
+      bannerTimer -= .016;
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, bannerTimer * 1.2);
+      ctx.textAlign = 'center';
+      ctx.font = '500 11px "DM Mono", monospace';
+      ctx.fillStyle = banner === 'RETROGRADE' ? COLORS.orange : COLORS.goldHi;
+      ctx.letterSpacing = '3px';
+      ctx.shadowColor = ctx.fillStyle;
+      ctx.shadowBlur = 12;
+      ctx.fillText(banner, 500, 48);
+      ctx.restore();
+    }
+  }
+
+  function drawBackdrop() {
+    const bg = ctx.createLinearGradient(0, 0, 0, 680);
+    bg.addColorStop(0, '#081421'); bg.addColorStop(.58, '#0a1421'); bg.addColorStop(1, '#080f19');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, 1000, 680);
+    const haze = ctx.createRadialGradient(500, 320, 15, 500, 320, 440);
+    haze.addColorStop(0, 'rgba(47,73,91,.18)'); haze.addColorStop(.66, 'rgba(23,39,55,.1)'); haze.addColorStop(1, 'rgba(2,8,16,0)');
+    ctx.fillStyle = haze; ctx.fillRect(0, 0, 1000, 680);
+    stars.forEach((star) => {
+      const alpha = .18 + .52 * (Math.sin(elapsed * star.speed + star.phase) * .5 + .5);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = star.r > 1.2 ? '#d9d4c2' : '#94aec2';
+      ctx.beginPath(); ctx.arc(star.x, star.y, star.r, 0, Math.PI * 2); ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = 'rgba(156,139,112,.055)'; ctx.lineWidth = 1;
+    for (let i = 0; i < 8; i++) {
+      ctx.beginPath(); ctx.arc(C.x, C.y, 232 + i * 31, 0, Math.PI * 2); ctx.stroke();
+    }
+    drawCornerMotifs();
+  }
+
+  function drawCornerMotifs() {
+    ctx.save(); ctx.strokeStyle = 'rgba(208,177,116,.15)'; ctx.lineWidth = 1;
+    [[28,28,1,1],[972,28,-1,1],[28,652,1,-1],[972,652,-1,-1]].forEach(([x,y,sx,sy]) => {
+      ctx.beginPath(); ctx.moveTo(x, y + sy * 24); ctx.lineTo(x, y); ctx.lineTo(x + sx * 24, y); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x + sx * 8, y + sy * 8, 2, 0, Math.PI * 2); ctx.stroke();
+    });
+    ctx.restore();
+  }
+
+  function drawMachine() {
+    const phase = game ? game.orbitalPhase : elapsed * .12;
+    const machinePulse = 1 + Math.sin(elapsed * 1.8) * .012;
+    ctx.save();
+    ctx.translate(C.x, C.y);
+    ctx.scale(machinePulse, machinePulse);
+    [78, 105, 132, 160, 190, 218].forEach((r, i) => {
+      ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.strokeStyle = i % 2 ? 'rgba(199,166,104,.16)' : 'rgba(133,160,171,.13)';
+      ctx.lineWidth = i === 3 ? 1.4 : .8; ctx.stroke();
+      drawOrbitTicks(r, i % 2 ? 48 : 36, phase * (i % 2 ? .14 : -.09), i % 2 ? 'rgba(202,169,109,.27)' : 'rgba(124,178,188,.21)');
+    });
+    drawGear(0, 0, 74, 28, phase * .11, 'rgba(188,151,87,.43)');
+    drawGear(0, 0, 57, 22, -phase * .16, 'rgba(111,157,164,.29)');
+    if (game) game.arms.forEach((arm, i) => {
+      const angle = arm.angle + phase * arm.speed;
+      const planetColor = arm.planet === 'cyan' ? COLORS.cyan : arm.planet === 'violet' ? COLORS.violet : COLORS.gold;
+      ctx.save(); ctx.rotate(angle);
+      ctx.strokeStyle = `rgba(199,169,111,${i === 0 ? .55 : .4})`; ctx.lineWidth = arm.width;
+      ctx.beginPath(); ctx.moveTo(-arm.radius, 0); ctx.lineTo(arm.radius, 0); ctx.stroke();
+      ctx.strokeStyle = 'rgba(230,197,135,.5)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(0, 0, arm.radius, 0, Math.PI * 2); ctx.stroke();
+      drawGear(-arm.radius * .42, 0, 15, 12, phase * .4 * (i % 2 ? -1 : 1), 'rgba(194,157,94,.58)');
+      drawPlanet(arm.radius, 0, 9 + i * 1.3, planetColor);
+      ctx.restore();
+    });
+    drawCentralSun(phase);
+    drawFixedOrnaments();
+    ctx.restore();
+    if (game) {
+      game.receivers.forEach((receiver, i) => drawReceiver(receiver, i));
+      game.mirrors.forEach((mirror, i) => drawMirror(mirror, i));
+    } else drawMenuOrbits(phase);
+  }
+
+  function drawOrbitTicks(radius, count, rotation, color) {
+    ctx.save(); ctx.rotate(rotation); ctx.strokeStyle = color; ctx.lineWidth = 1;
+    for (let i = 0; i < count; i++) {
+      const a = i / count * Math.PI * 2;
+      const major = i % 6 === 0;
+      const inner = radius - (major ? 6 : 2);
+      ctx.beginPath(); ctx.moveTo(Math.cos(a) * inner, Math.sin(a) * inner); ctx.lineTo(Math.cos(a) * (radius + (major ? 5 : 2)), Math.sin(a) * (radius + (major ? 5 : 2))); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawGear(x, y, radius, teeth, rotation, color) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(rotation); ctx.strokeStyle = color; ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let i = 0; i < teeth * 2; i++) {
+      const a = i / (teeth * 2) * Math.PI * 2;
+      const r = i % 2 === 0 ? radius : radius - 4;
+      const px = Math.cos(a) * r, py = Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, radius * .68, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, 4, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawPlanet(x, y, r, color) {
+    ctx.save();
+    const glow = ctx.createRadialGradient(x, y, 1, x, y, r * 2.8);
+    glow.addColorStop(0, `${color}66`); glow.addColorStop(1, `${color}00`);
+    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(x, y, r * 2.8, 0, Math.PI * 2); ctx.fill();
+    const sphere = ctx.createRadialGradient(x - r * .35, y - r * .4, 1, x, y, r);
+    sphere.addColorStop(0, '#f4e3bf'); sphere.addColorStop(.25, color); sphere.addColorStop(1, '#18232f');
+    ctx.fillStyle = sphere; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = `${color}aa`; ctx.lineWidth = 1; ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawCentralSun(phase) {
+    const pulse = 1 + Math.sin(elapsed * 2.4) * .035;
+    ctx.save();
+    const glow = ctx.createRadialGradient(0, 0, 6, 0, 0, 48);
+    glow.addColorStop(0, 'rgba(255,220,150,.52)'); glow.addColorStop(.25, 'rgba(255,153,75,.22)'); glow.addColorStop(1, 'rgba(255,123,48,0)');
+    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(0, 0, 48, 0, Math.PI * 2); ctx.fill();
+    ctx.rotate(phase * .16);
+    ctx.strokeStyle = 'rgba(242,190,108,.72)'; ctx.lineWidth = 1;
+    for (let i = 0; i < 16; i++) {
+      const a = i / 16 * Math.PI * 2;
+      ctx.beginPath(); ctx.moveTo(Math.cos(a) * 24, Math.sin(a) * 24); ctx.lineTo(Math.cos(a) * 32, Math.sin(a) * 32); ctx.stroke();
+    }
+    const sun = ctx.createRadialGradient(-5, -7, 1, 0, 0, 22 * pulse);
+    sun.addColorStop(0, '#fff0bd'); sun.addColorStop(.42, '#ffc477'); sun.addColorStop(1, '#c66a42');
+    ctx.fillStyle = sun; ctx.beginPath(); ctx.arc(0, 0, 19 * pulse, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,226,162,.95)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawFixedOrnaments() {
+    ctx.save();
+    for (let i = 0; i < 4; i++) {
+      const a = i * Math.PI / 2 + Math.PI / 4;
+      const x = Math.cos(a) * 202, y = Math.sin(a) * 202;
+      ctx.translate(x, y); ctx.rotate(a);
+      ctx.strokeStyle = 'rgba(204,174,116,.32)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(-9, 0); ctx.lineTo(9, 0); ctx.moveTo(0, -9); ctx.lineTo(0, 9); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, 3, 0, Math.PI * 2); ctx.stroke();
+      ctx.setTransform(1, 0, 0, 1, C.x, C.y);
+    }
+    ctx.restore();
+  }
+
+  function drawMenuOrbits(phase) {
+    for (let i = 0; i < 3; i++) {
+      const angle = phase * (i % 2 ? -.2 : .27) + i * 2.1;
+      const x = C.x + Math.cos(angle) * (151 + i * 12), y = C.y + Math.sin(angle) * (151 + i * 12);
+      drawMirrorGlyph(x, y, .5 + Math.sin(elapsed + i) * .03, false);
+    }
+  }
+
+  function drawReceiver(receiver, index) {
+    const x = C.x + Math.cos(receiver.angle) * receiver.radius;
+    const y = C.y + Math.sin(receiver.angle) * receiver.radius;
+    const ratio = clamp(receiver.charge / receiver.needed, 0, 1);
+    ctx.save(); ctx.translate(x, y); ctx.rotate(receiver.angle);
+    ctx.strokeStyle = ratio >= 1 ? 'rgba(118,230,210,.9)' : 'rgba(211,174,109,.65)';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(-18, 0); ctx.lineTo(-8, 0); ctx.lineTo(-3, -9); ctx.lineTo(9, -9); ctx.lineTo(15, 0); ctx.lineTo(9, 9); ctx.lineTo(-3, 9); ctx.lineTo(-8, 0); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, 17, -Math.PI * .72, Math.PI * .72); ctx.stroke();
+    ctx.fillStyle = ratio >= 1 ? 'rgba(95,222,194,.8)' : `rgba(255,171,94,${.22 + ratio * .55})`;
+    ctx.shadowColor = ratio >= 1 ? COLORS.cyan : COLORS.orange; ctx.shadowBlur = 12 + ratio * 13;
+    ctx.beginPath(); ctx.arc(0, 0, 4 + ratio * 3, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = 'rgba(196,185,160,.72)'; ctx.font = '8px "DM Mono", monospace'; ctx.textAlign = 'center';
+    ctx.fillText(`R${index + 1}`, 0, 27);
+    ctx.restore();
+  }
+
+  function drawMirror(mirror, index) {
+    const p = mirrorPosition(mirror);
+    ctx.save();
+    ctx.setLineDash([3, 6]); ctx.strokeStyle = 'rgba(255,181,108,.23)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(C.x, C.y); ctx.lineTo(p.x, p.y); ctx.stroke(); ctx.setLineDash([]);
+    drawMirrorGlyph(p.x, p.y, mirror.angle, selected === index);
+    const outAngle = beamDirection(mirror, p);
+    const length = Math.hypot(C.x + Math.cos(mirror.target < game.receivers.length ? game.receivers[mirror.target].angle : 0) * 268 - p.x, C.y + Math.sin(game.receivers[mirror.target].angle) * 268 - p.y);
+    ctx.save();
+    ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + Math.cos(outAngle) * length, p.y + Math.sin(outAngle) * length);
+    ctx.lineWidth = mirror.hit ? 4 : 2;
+    ctx.strokeStyle = mirror.hit ? 'rgba(116,234,225,.92)' : 'rgba(255,161,91,.62)';
+    ctx.shadowColor = mirror.hit ? COLORS.cyan : COLORS.orange; ctx.shadowBlur = mirror.hit ? 16 : 9;
+    ctx.stroke();
+    ctx.restore();
+    if (mirror.hit) {
+      const endX = p.x + Math.cos(outAngle) * length, endY = p.y + Math.sin(outAngle) * length;
+      ctx.fillStyle = 'rgba(144,255,235,.16)';
+      ctx.beginPath(); ctx.arc(endX, endY, 8, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawMirrorGlyph(x, y, angle, active) {
+    ctx.save(); ctx.translate(x, y);
+    ctx.fillStyle = active ? 'rgba(118,217,221,.13)' : 'rgba(8,17,27,.88)';
+    ctx.strokeStyle = active ? COLORS.cyan : '#d4ad6b';
+    ctx.shadowColor = active ? COLORS.cyan : '#e1ac66'; ctx.shadowBlur = active ? 17 : 8;
+    ctx.lineWidth = active ? 2 : 1.5;
+    ctx.beginPath(); ctx.arc(0, 0, active ? 15 : 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.rotate(angle);
+    ctx.strokeStyle = '#f2d89e'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(-9, 0); ctx.lineTo(9, 0); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,233,180,.7)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(-7, -3); ctx.lineTo(7, -3); ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawRays() {
+    if (!game) return;
+    game.mirrors.forEach((mirror) => {
+      const p = mirrorPosition(mirror);
+      const incomingAngle = Math.atan2(p.y - C.y, p.x - C.x);
+      const outAngle = beamDirection(mirror, p);
+      const target = game.receivers[mirror.target];
+      const max = 330;
+      const desiredLength = Math.hypot(C.x + Math.cos(target.angle) * target.radius - p.x, C.y + Math.sin(target.angle) * target.radius - p.y);
+      const length = Math.min(max, desiredLength + 28);
+      const endpoint = { x: p.x + Math.cos(outAngle) * length, y: p.y + Math.sin(outAngle) * length };
+      ctx.save();
+      const grad = ctx.createLinearGradient(C.x, C.y, p.x, p.y);
+      grad.addColorStop(0, 'rgba(255,211,137,.05)'); grad.addColorStop(.7, 'rgba(255,181,101,.26)'); grad.addColorStop(1, 'rgba(255,226,160,.74)');
+      ctx.strokeStyle = grad; ctx.lineWidth = 2; ctx.shadowColor = COLORS.orange; ctx.shadowBlur = 9;
+      ctx.beginPath(); ctx.moveTo(C.x, C.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+      const beam = ctx.createLinearGradient(p.x, p.y, endpoint.x, endpoint.y);
+      beam.addColorStop(0, mirror.hit ? 'rgba(141,255,236,.88)' : 'rgba(255,199,127,.72)');
+      beam.addColorStop(.7, mirror.hit ? 'rgba(93,220,226,.55)' : 'rgba(255,155,83,.26)');
+      beam.addColorStop(1, 'rgba(255,170,100,0)');
+      ctx.strokeStyle = beam; ctx.lineWidth = mirror.hit ? 3 : 1.7; ctx.shadowColor = mirror.hit ? COLORS.cyan : COLORS.orange; ctx.shadowBlur = 11;
+      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(endpoint.x, endpoint.y); ctx.stroke();
+      ctx.restore();
+    });
+  }
+
+  function drawBalanceBeam() {
+    const g = game;
+    const tilt = g ? clamp(g.beamTilt * .11 + g.control * .022, -.11, .11) : Math.sin(elapsed * .48) * .014;
+    const x = 500, y = 585;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(tilt);
+    ctx.strokeStyle = 'rgba(211,174,109,.18)'; ctx.lineWidth = 15; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-176, 0); ctx.lineTo(176, 0); ctx.stroke();
+    const beam = ctx.createLinearGradient(-175, 0, 175, 0);
+    beam.addColorStop(0, '#725b3c'); beam.addColorStop(.5, '#d6b574'); beam.addColorStop(1, '#725b3c');
+    ctx.strokeStyle = beam; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(-177, 0); ctx.lineTo(177, 0); ctx.stroke();
+    ctx.strokeStyle = 'rgba(250,220,158,.42)'; ctx.lineWidth = 1;
+    for (let i = -5; i <= 5; i++) {
+      ctx.beginPath(); ctx.moveTo(i * 27, -4); ctx.lineTo(i * 27, 4); ctx.stroke();
+    }
+    drawGear(-160, 0, 13, 12, elapsed * .2, 'rgba(196,155,93,.63)');
+    drawGear(160, 0, 13, 12, -elapsed * .2, 'rgba(196,155,93,.63)');
+    ctx.fillStyle = '#a27c49'; ctx.strokeStyle = '#e0bd7d'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(-19, 25); ctx.lineTo(0, -13); ctx.lineTo(19, 25); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, 5, 0, Math.PI * 2); ctx.fillStyle = '#f0d99f'; ctx.fill(); ctx.stroke();
+    ctx.restore();
+    const drift = g ? g.crystalX * 93 : 0;
+    drawCrystal(x + drift, y - 25 + Math.abs(tilt) * 40, g ? g.stability : 100);
+    ctx.save(); ctx.textAlign = 'center'; ctx.font = '8px "DM Mono", monospace'; ctx.fillStyle = 'rgba(190,177,144,.45)';
+    ctx.fillText(g ? 'FULCRUM  /  A · D TO STEADY' : 'CRYSTAL BALANCE / A · D', 500, 638);
+    ctx.restore();
+    if (g) {
+      const indicatorX = 500 + g.crystalX * 93;
+      ctx.fillStyle = Math.abs(g.crystalX) < .25 ? 'rgba(120,226,196,.75)' : 'rgba(255,157,111,.7)';
+      ctx.beginPath(); ctx.arc(indicatorX, 603, 2, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  function drawCrystal(x, y, stability) {
+    ctx.save();
+    const glowColor = stability < 30 ? 'rgba(255,116,100,.32)' : 'rgba(118,222,232,.33)';
+    const glow = ctx.createRadialGradient(x, y, 2, x, y, 35);
+    glow.addColorStop(0, glowColor); glow.addColorStop(1, 'rgba(91,177,210,0)');
+    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(x, y, 35, 0, Math.PI * 2); ctx.fill();
+    const wobble = game ? Math.sin(game.elapsed * 8) * Math.max(0, 35 - stability) * .045 : Math.sin(elapsed * 2) * .02;
+    ctx.translate(x, y); ctx.rotate(wobble);
+    const gem = ctx.createLinearGradient(-12, -24, 12, 18);
+    gem.addColorStop(0, '#f7fff0'); gem.addColorStop(.2, '#a8f4ec'); gem.addColorStop(.55, '#76bfcf'); gem.addColorStop(1, '#7869a9');
+    ctx.fillStyle = gem; ctx.strokeStyle = stability < 30 ? '#ff9781' : '#c4fff2'; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(0, -24); ctx.lineTo(13, -7); ctx.lineTo(8, 15); ctx.lineTo(0, 21); ctx.lineTo(-8, 15); ctx.lineTo(-13, -7); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,.72)'; ctx.lineWidth = .8;
+    ctx.beginPath(); ctx.moveTo(0, -24); ctx.lineTo(0, 20); ctx.moveTo(-13, -7); ctx.lineTo(13, -7); ctx.moveTo(0, -24); ctx.lineTo(-5, -7); ctx.lineTo(0, 20); ctx.moveTo(0, -24); ctx.lineTo(5, -7); ctx.lineTo(0, 20); ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawParticles() {
+    particles.forEach((p) => {
+      ctx.save(); ctx.globalAlpha = clamp(p.life / p.max, 0, 1); ctx.fillStyle = p.color;
+      ctx.shadowColor = p.color; ctx.shadowBlur = 8; ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+    });
+  }
+
+  function normalizeAngle(a) { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; }
+  function angleDifference(a, b) { return normalizeAngle(a - b); }
+  function clamp(value, min, max) { return Math.max(min, Math.min(max, value)); }
+
+  init();
+})();
