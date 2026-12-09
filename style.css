@@ -144,8 +144,22 @@ kbd { color: #c9b991; border: 1px solid rgba(201,185,145,.24); background: rgba(
 .level-button { text-align: left; padding: 12px; letter-spacing: .03em; }
 .level-button b { display: block; margin-bottom: 5px; color: #e3c680; font-size: 9px; letter-spacing: .11em; }
 .level-button span { color: #8995a0; font-family: 'Manrope', sans-serif; font-size: 10px; }
+.level-button small { display: block; margin-top: 8px; color: #74828e; font-size: 8px; letter-spacing: .08em; }
+.level-button.completed { border-color: rgba(118,217,221,.34); background: rgba(78,157,153,.06); }
+.level-button.completed b, .level-button.completed small { color: #8bd6ca; }
 .level-button:disabled { opacity: .35; cursor: not-allowed; }
 .modal-score { color: var(--gold-bright); font-family: 'DM Mono', monospace; font-size: 25px; margin-top: 14px; letter-spacing: .1em; }
+.score-caption { margin-top: 5px; color: #788493; }
+.mission-brief { display: grid; gap: 8px; max-width: 430px; margin: 21px auto 0; text-align: left; }
+.mission-brief > div, .completed-level-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 15px; padding: 9px 11px; border: 1px solid rgba(198,177,139,.13); background: rgba(255,255,255,.018); }
+.mission-brief span { flex: 0 0 86px; color: #b6a476; font-family: 'DM Mono', monospace; font-size: 8px; letter-spacing: .1em; }
+.mission-brief b { color: #b8c0c3; font-size: 10px; font-weight: 500; line-height: 1.5; text-align: right; }
+.completed-level-list { display: grid; gap: 5px; max-width: 390px; margin: 16px auto 0; text-align: left; }
+.completed-level-row { padding: 6px 9px; color: #9acfc6; font-family: 'DM Mono', monospace; font-size: 8px; letter-spacing: .03em; }
+.completed-level-row b { color: #ddc58e; font-weight: 400; white-space: nowrap; }
+.victory-title { font-size: clamp(29px, 5vw, 44px) !important; }
+.victory-title span { animation: victory-glow 1.7s ease-in-out infinite alternate; }
+@keyframes victory-glow { to { text-shadow: 0 0 26px rgba(240,203,130,.62); } }
 .tutorial-banner { position: absolute; z-index: 2; top: 50%; left: 50%; transform: translate(-50%,-50%); width: min(330px, 82%); background: rgba(8,18,29,.94); border: 1px solid rgba(118,217,221,.45); padding: 16px 19px; box-shadow: 0 7px 30px rgba(0,0,0,.35); pointer-events: none; line-height: 1.5; }
 .tutorial-banner strong { display: block; color: var(--cyan); font-family: 'DM Mono', monospace; font-size: 9px; letter-spacing: .12em; margin-bottom: 7px; }
 .tutorial-banner span { color: #cad3d3; font-size: 11px; }
@@ -378,6 +392,10 @@ kbd { color: #c9b991; border: 1px solid rgba(201,185,145,.24); background: rgba(
   .site-footer { height: auto; min-height: 34px; padding: 8px 0; }
   .mission-progress .eyebrow { font-size: 7px; }
   .progress-label { font-size: 8px; }
+  .mission-brief > div { gap: 8px; padding: 8px; }
+  .mission-brief span { flex-basis: 68px; font-size: 7px; }
+  .mission-brief b { font-size: 9px; }
+  .completed-level-row { font-size: 7px; padding: 6px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .screen-layer::before, .screen-layer::after, .menu-astrolabe::before, .astrolabe-sun { animation: none !important; }

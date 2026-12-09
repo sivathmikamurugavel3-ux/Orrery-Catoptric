@@ -17,11 +17,11 @@
   };
 
   const LEVELS = [
-    { name: 'FIRST LIGHT', short: 'Three mirrors · one receiver', mirrors: 3, receivers: 1, charges: [5], duration: 78, energy: 100, power: 100, drift: 0.36, orbit: 0.32, tilt: 0.34, retrograde: false },
-    { name: 'CELESTIAL ALIGNMENT', short: 'Three mirrors · twin receivers', mirrors: 3, receivers: 2, charges: [5, 5], duration: 92, energy: 96, power: 100, drift: 0.52, orbit: 0.42, tilt: 0.42, retrograde: false },
-    { name: 'RETROGRADE CHAOS', short: 'Reversing orbits · two receivers', mirrors: 3, receivers: 2, charges: [6, 6], duration: 105, energy: 100, power: 100, drift: 0.68, orbit: 0.60, tilt: 0.53, retrograde: true },
-    { name: 'CRYSTAL INSTABILITY', short: 'Sensitive payload · three receivers', mirrors: 3, receivers: 3, charges: [6, 6, 6], duration: 112, energy: 100, power: 100, drift: 0.88, orbit: 0.70, tilt: 0.72, retrograde: true },
-    { name: 'THE GRAND ORRERY', short: 'All systems · three receivers', mirrors: 3, receivers: 3, charges: [8, 8, 8], duration: 124, energy: 100, power: 100, drift: 1.04, orbit: 0.86, tilt: 0.80, retrograde: true }
+    { name: 'FIRST LIGHT', short: 'One mirror · one receiver', mirrors: 1, receivers: 1, charges: [5], duration: 78, energy: 100, power: 100, drift: 0.30, orbit: 0.24, tilt: 0.25, tuningOffset: 0.17, retrograde: false },
+    { name: 'CELESTIAL ALIGNMENT', short: 'Two mirrors · twin receivers', mirrors: 2, receivers: 2, charges: [5, 5], duration: 92, energy: 96, power: 94, drift: 0.48, orbit: 0.42, tilt: 0.40, tuningOffset: 0.22, retrograde: false },
+    { name: 'RETROGRADE CHAOS', short: 'Reversing paths · twin receivers', mirrors: 3, receivers: 2, charges: [6, 6], duration: 105, energy: 94, power: 88, drift: 0.68, orbit: 0.60, tilt: 0.53, tuningOffset: 0.26, retrograde: true },
+    { name: 'CRYSTAL INSTABILITY', short: 'Sensitive crystal · limited power', mirrors: 3, receivers: 3, charges: [6, 6, 6], duration: 112, energy: 88, power: 58, drift: 0.88, orbit: 0.70, tilt: 0.72, tuningOffset: 0.30, retrograde: true },
+    { name: 'THE GRAND ORRERY', short: 'All systems · three receivers', mirrors: 3, receivers: 3, charges: [8, 8, 8], duration: 124, energy: 84, power: 64, drift: 1.04, orbit: 0.86, tilt: 0.80, tuningOffset: 0.30, retrograde: true }
   ];
 
   const COLORS = {
@@ -44,9 +44,13 @@
   let banner = '';
   let bannerTimer = 0;
   let totalScore = 0;
-  let unlockedLevel = 0;
+  let runLevelScores = {};
+  const savedProgress = loadProgress();
+  let unlockedLevel = savedProgress.unlockedLevel;
+  let completedLevels = savedProgress.completedLevels;
+  let levelScores = savedProgress.levelScores;
   let tutorialStep = -1;
-  let lastScore = Number(localStorage.getItem('orreryHighScore') || 0);
+  let lastScore = Math.max(0, Number(localStorage.getItem('orreryHighScore') || 0) || 0);
 
   const RECEIVER_ANGLES = [-0.52, 2.67, -2.50];
   const ROMAN = ['I', 'II', 'III'];
@@ -57,6 +61,28 @@
     bindEvents();
     showMenu();
     requestAnimationFrame(loop);
+  }
+
+  function loadProgress() {
+    const unlocked = Number(localStorage.getItem('orreryUnlockedLevel') || 0);
+    const completed = readStoredJson('orreryCompletedLevels', []);
+    const scores = readStoredJson('orreryLevelScores', {});
+    return {
+      unlockedLevel: clamp(Number.isFinite(unlocked) ? unlocked : 0, 0, LEVELS.length - 1),
+      completedLevels: Array.isArray(completed) ? completed.filter((index) => Number.isInteger(index) && index >= 0 && index < LEVELS.length) : [],
+      levelScores: scores && typeof scores === 'object' && !Array.isArray(scores) ? scores : {}
+    };
+  }
+
+  function readStoredJson(key, fallback) {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    try {
+      return JSON.parse(raw);
+    } catch (error) {
+      console.error(`Ignoring invalid saved game data for ${key}.`, error);
+      return fallback;
+    }
   }
 
   function makeStars() {
@@ -74,7 +100,7 @@
     window.addEventListener('keyup', handleKeyUp);
     $('sound-button').addEventListener('click', toggleSound);
     $('pause-button').addEventListener('click', () => state === 'playing' ? pauseGame() : state === 'paused' ? resumeGame() : null);
-    $('restart-button').addEventListener('click', () => startLevel(levelIndex));
+    $('restart-button').addEventListener('click', () => startLevel(levelIndex, false));
     window.addEventListener('resize', () => { if (game) drawScene(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'playing') pauseGame(); });
   }
@@ -145,16 +171,22 @@
   }
 
   function showLevels() {
+    state = 'menu';
     const cards = LEVELS.map((item, index) => {
       const locked = index > unlockedLevel;
-      return `<button class="level-button" data-action="level" data-level="${index}" ${locked ? 'disabled' : ''}><b>${String(index + 1).padStart(2, '0')} / ${item.name}${locked ? ' · LOCKED' : ''}</b><span>${item.short}</span></button>`;
+      const completed = completedLevels.includes(index);
+      const score = Number(levelScores[index]) || 0;
+      const status = locked ? 'LOCKED' : completed ? `COMPLETED · BEST ${score.toLocaleString()}` : 'AVAILABLE';
+      return `<button class="level-button${completed ? ' completed' : ''}" data-action="level" data-level="${index}" ${locked ? 'disabled' : ''}><b>${String(index + 1).padStart(2, '0')} / ${item.name}${completed ? ' · ✓' : locked ? ' · LOCKED' : ''}</b><span>${item.short}</span><small>${status}</small></button>`;
     }).join('');
     setScreen(`<div class="modal-kicker">CHART YOUR EXPEDITION</div><h2>Choose a constellation</h2><p class="modal-copy">Complete a mission to unlock the next orbit. Your score carries across the full restoration.</p><div class="level-grid">${cards}</div><div class="inline-actions"><button class="secondary-button" data-action="menu">BACK TO MAIN MENU</button></div>`, true);
   }
 
   function handleAction(action, level) {
-    if (action === 'start') { totalScore = 0; startLevel(0); }
-    else if (action === 'level') { totalScore = 0; startLevel(Number(level)); }
+    if (action === 'start') { totalScore = 0; runLevelScores = {}; startLevel(0); }
+    else if (action === 'level') { totalScore = 0; runLevelScores = {}; startLevel(Number(level)); }
+    else if (action === 'launch') launchLevel();
+    else if (action === 'levelSelect') showLevels();
     else if (action === 'sound') toggleSound();
     else if (action === 'howto') showHowTo(state === 'paused' ? 'paused' : 'menu');
     else if (action === 'levels') showLevels();
@@ -162,20 +194,24 @@
     else if (action === 'back') hideScreen();
     else if (action === 'resume') resumeGame();
     else if (action === 'pause') showPauseMenu();
-    else if (action === 'retry') startLevel(levelIndex);
+    else if (action === 'retry') startLevel(levelIndex, false);
     else if (action === 'next') startLevel(levelIndex + 1);
-    else if (action === 'again') { totalScore = 0; startLevel(0); }
+    else if (action === 'again') { totalScore = 0; runLevelScores = {}; startLevel(0); }
   }
 
-  function startLevel(index) {
-    if (index < 0 || index >= LEVELS.length) return;
+  function startLevel(index, showBriefing = true) {
+    if (!Number.isInteger(index) || index < 0 || index >= LEVELS.length) return;
+    if (index > unlockedLevel) {
+      showToast('COMPLETE THE PREVIOUS ORBIT TO UNLOCK THIS LEVEL');
+      return;
+    }
     levelIndex = index;
     const config = LEVELS[index];
     game = {
       cfg: config, timeLeft: config.duration, energy: config.energy, stability: 100, power: config.power,
       crystalX: 0, crystalV: 0, control: 0, aimMode: false, beamTilt: 0, orbitalPhase: 0, elapsed: 0,
       mirrors: Array.from({ length: config.mirrors }, (_, i) => ({
-        angle: initialMirrorAngle(i, config.mirrors, i % config.receivers) - .20,
+        angle: initialMirrorAngle(i, config.mirrors, i % config.receivers) - config.tuningOffset,
         radius: 150 + (i % 2) * 28,         phase: (Math.PI * 2 * i / config.mirrors) - Math.PI / 2,
         target: i % config.receivers, charge: 0, hit: false, lastHit: false
       })),
@@ -203,17 +239,43 @@
     ui.objective.textContent = index === 0 ? 'Awaken the first receiver' : `Charge ${config.receivers} solar receiver${config.receivers > 1 ? 's' : ''}`;
     ui.objectiveCopy.textContent = `Direct reflected light into every receiver. Keep the crystal centered for ${config.receivers > 1 ? 'each' : 'the'} full charge cycle.`;
     ui.caption.innerHTML = '<span class="caption-glyph">✦</span> SELECT A MIRROR · AIM THE REFLECTED BEAM';
-    ui.pause.hidden = false;
+    ui.pause.hidden = true;
     ui.pause.textContent = 'Ⅱ';
-    ui.restart.hidden = false;
+    ui.restart.hidden = true;
     ui.selection.hidden = false;
     updateMirrorControls();
-    hideScreen();
-    state = 'playing';
+    state = 'intro';
     updateTutorial();
     renderReceivers();
-    showToast(index === 0 ? 'MISSION START · FOLLOW THE BEAM' : `EXPEDITION ${index + 1} · KEEP THE LIGHT ALIVE`);
     updateResources(game);
+    if (showBriefing) showLevelIntro();
+    else launchLevel();
+  }
+
+  function showLevelIntro() {
+    const config = LEVELS[levelIndex];
+    const levelNumber = levelIndex + 1;
+    const objective = `Charge ${config.receivers} solar receiver${config.receivers === 1 ? '' : 's'} before the clockwork runs out.`;
+    const detail = levelIndex === 0
+      ? 'A gentle first orbit. Tune your single mirror, follow the beam, and use the arrow keys to keep the crystal near center.'
+      : levelIndex === 1
+        ? 'Two receivers must be charged. Watch both beams and spend mirror adjustments carefully.'
+        : levelIndex === 2
+          ? 'Retrograde reversals are approaching. Watch the warning and expect the mirrors and beam paths to shift.'
+          : levelIndex === 3
+            ? 'The crystal is sensitive and mechanical power is limited. Keep corrections small and deliberate.'
+            : 'The complete orrery is active. Align all receivers, conserve your reserves, and steady the crystal through the final reversal.';
+    setScreen(`<div class="modal-kicker">MISSION BRIEFING · LEVEL ${levelNumber} OF ${LEVELS.length}</div><h2>${config.name}</h2><p class="modal-copy">${detail}</p><div class="mission-brief"><div><span>OBJECTIVE</span><b>${objective}</b></div><div><span>RESERVES</span><b>ENERGY ${config.energy}% &nbsp;·&nbsp; POWER ${config.power}%</b></div><div><span>CONTROLS</span><b>Q / E tune · arrows balance · M swaps A / D</b></div></div><div class="modal-divider"></div><div class="inline-actions"><button class="primary-button" data-action="launch">BEGIN LEVEL ${levelNumber}</button><button class="secondary-button" data-action="levelSelect">LEVEL SELECT</button></div>`, true);
+  }
+
+  function launchLevel() {
+    if (state !== 'intro') return;
+    hideScreen();
+    state = 'playing';
+    ui.pause.hidden = false;
+    ui.restart.hidden = false;
+    updateTutorial();
+    showToast(levelIndex === 0 ? 'MISSION START · FOLLOW THE LIGHT' : `LEVEL ${levelIndex + 1} · KEEP THE LIGHT ALIVE`);
     playTone(440, .08, 'sine', .035);
   }
 
@@ -579,9 +641,14 @@
     const stabilityBonus = Math.round(g.stability * 8);
     const energyBonus = Math.round(g.energy * 4);
     const levelScore = 850 + timeBonus + stabilityBonus + energyBonus;
-    totalScore += levelScore;
+    runLevelScores[levelIndex] = Math.max(Number(runLevelScores[levelIndex]) || 0, levelScore);
+    totalScore = Object.keys(runLevelScores).reduce((sum, index) => sum + runLevelScores[index], 0);
     unlockedLevel = Math.max(unlockedLevel, Math.min(LEVELS.length - 1, levelIndex + 1));
+    if (!completedLevels.includes(levelIndex)) completedLevels.push(levelIndex);
+    levelScores[levelIndex] = Math.max(Number(levelScores[levelIndex]) || 0, levelScore);
+    saveProgress();
     ui.pause.hidden = true;
+    ui.restart.hidden = true;
     ui.progress.style.width = '100%';
     ui.progressLabel.textContent = 'Receiver array charged';
     ui.caption.innerHTML = '<span class="caption-glyph">✦</span> THE LIGHT HAS FOUND ITS WAY HOME';
@@ -590,9 +657,10 @@
     const last = levelIndex === LEVELS.length - 1;
     if (last) {
       saveScore(totalScore);
-      setScreen(`<div class="modal-kicker">THE FIVE ORBITS RESTORED</div><h1 style="font-size:clamp(28px,5vw,43px)">GRAND ORRERY<br><span>RESTORED!</span></h1><p class="modal-copy">The crystal sings. Every receiver is alight, and the old observatory turns once more beneath the stars.</p><div class="modal-score">${totalScore.toLocaleString()}</div><div class="modal-kicker" style="margin-top:5px;color:#788493">FINAL RESTORATION SCORE</div><div class="modal-divider"></div><div class="inline-actions"><button class="primary-button" data-action="again">PLAY AGAIN</button><button class="secondary-button" data-action="menu">MAIN MENU</button></div>`);
+      const completedSummary = LEVELS.map((item, index) => `<div class="completed-level-row"><span>✧ ${String(index + 1).padStart(2, '0')} · ${item.name}</span><b>${(Number(levelScores[index]) || 0).toLocaleString()}</b></div>`).join('');
+      setScreen(`<div class="modal-kicker">THE FIVE ORBITS RESTORED</div><h1 class="victory-title">GRAND ORRERY<br><span>RESTORED!</span></h1><p class="modal-copy">The crystal sings. Every receiver is alight, and the old observatory turns once more beneath the stars.</p><div class="modal-score">${totalScore.toLocaleString()}</div><div class="modal-kicker score-caption">TOTAL RESTORATION SCORE</div><div class="completed-level-list">${completedSummary}</div><div class="inline-actions"><button class="primary-button" data-action="again">PLAY AGAIN</button><button class="secondary-button" data-action="menu">MAIN MENU</button></div>`, true);
     } else {
-      setScreen(`<div class="modal-kicker">LEVEL ${levelIndex + 1} COMPLETE</div><h2>${LEVELS[levelIndex].name}</h2><p class="modal-copy">All receivers are resonating. The crystal held steady through a beautiful alignment.</p><div class="modal-score">+${levelScore.toLocaleString()}</div><div class="modal-kicker" style="margin-top:5px;color:#788493">RESTORATION SCORE &nbsp; ${totalScore.toLocaleString()}</div><div class="inline-actions"><button class="primary-button" data-action="next">NEXT ORBIT &nbsp; →</button><button class="secondary-button" data-action="retry">REPLAY LEVEL</button></div>`);
+      setScreen(`<div class="modal-kicker">LEVEL ${levelIndex + 1} COMPLETE</div><h2>${LEVELS[levelIndex].name}</h2><p class="modal-copy">All receivers are resonating. The crystal held steady through a beautiful alignment.</p><div class="modal-score">+${levelScore.toLocaleString()}</div><div class="modal-kicker score-caption">LEVEL SCORE · CAMPAIGN TOTAL ${totalScore.toLocaleString()}</div><div class="inline-actions"><button class="primary-button" data-action="next">NEXT LEVEL &nbsp; →</button><button class="secondary-button" data-action="retry">REPLAY LEVEL</button></div>`);
     }
   }
 
@@ -600,6 +668,7 @@
     if (state !== 'playing') return;
     state = 'gameover';
     ui.pause.hidden = true;
+    ui.restart.hidden = true;
     const message = reason === 'stability'
       ? ['THE CRYSTAL SHATTERED', 'The payload drifted beyond recovery. Counter the beam tilt and keep the crystal close to the fulcrum.']
       : reason === 'energy'
@@ -612,8 +681,24 @@
   function saveScore(score) {
     if (score > lastScore) {
       lastScore = score;
-      localStorage.setItem('orreryHighScore', String(lastScore));
       ui.highScore.textContent = String(lastScore).padStart(6, '0');
+      try {
+        localStorage.setItem('orreryHighScore', String(lastScore));
+      } catch (error) {
+        console.error('Unable to save the Orrery Catoptric high score.', error);
+        showToast('VICTORY · HIGH SCORE COULD NOT BE SAVED');
+      }
+    }
+  }
+
+  function saveProgress() {
+    try {
+      localStorage.setItem('orreryUnlockedLevel', String(unlockedLevel));
+      localStorage.setItem('orreryCompletedLevels', JSON.stringify(completedLevels));
+      localStorage.setItem('orreryLevelScores', JSON.stringify(levelScores));
+    } catch (error) {
+      console.error('Unable to save Orrery Catoptric level progress.', error);
+      showToast('LEVEL COMPLETE · PROGRESS COULD NOT BE SAVED');
     }
   }
 
