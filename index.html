@@ -11,7 +11,7 @@
 <body>
   <main class="game-shell">
     <header class="topbar">
-      <a class="wordmark" href="#" aria-label="Orrery Catoptric home">
+      <a class="wordmark" href="#" aria-label="Orrery Catoptric home" id="home-link">
         <span class="brand-mark" aria-hidden="true">✧</span>
         <span>ASTRAL <b>WORKSHOP</b></span>
       </a>
@@ -30,7 +30,7 @@
           </div>
         </div>
         <div class="canvas-wrap">
-          <canvas id="game-canvas" width="1000" height="680" aria-label="Interactive celestial orrery. Select and rotate mirrors, and balance the crystal."></canvas>
+          <canvas id="game-canvas" width="1000" height="680" tabindex="0" aria-label="Interactive celestial orrery. Select and rotate mirrors, and balance the crystal."></canvas>
           <div class="canvas-vignette" aria-hidden="true"></div>
           <div class="tutorial-banner" id="tutorial-banner" hidden></div>
           <div class="canvas-caption" id="canvas-caption"><span class="caption-glyph">✦</span> AN ANCIENT MACHINE, WAITING FOR THE LIGHT</div>
@@ -49,15 +49,15 @@
           <div class="panel-heading"><span>FLIGHT INSTRUMENTS</span><span class="panel-index">01 — 03</span></div>
           <div class="resource-item" id="energy-resource">
             <div class="resource-title"><span class="resource-icon sun-icon">☼</span><span>SOLAR ENERGY<small>Reserve / beam tuning</small></span><b id="energy-value">—</b></div>
-            <div class="meter"><span id="energy-meter" class="meter-fill energy-fill"></span></div>
+            <div class="meter"><span id="energy-meter" class="meter-fill energy-fill" role="progressbar" aria-label="Solar energy" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></span></div>
           </div>
           <div class="resource-item" id="stability-resource">
             <div class="resource-title"><span class="resource-icon crystal-icon">◇</span><span>CRYSTAL STABILITY<small>Payload equilibrium</small></span><b id="stability-value">—</b></div>
-            <div class="meter"><span id="stability-meter" class="meter-fill stability-fill"></span></div>
+            <div class="meter"><span id="stability-meter" class="meter-fill stability-fill" role="progressbar" aria-label="Crystal stability" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></span></div>
           </div>
           <div class="resource-item" id="power-resource">
             <div class="resource-title"><span class="resource-icon power-icon">⌁</span><span>MECHANICAL POWER<small>Clockwork reserve</small></span><b id="power-value">—</b></div>
-            <div class="meter"><span id="power-meter" class="meter-fill power-fill"></span></div>
+            <div class="meter"><span id="power-meter" class="meter-fill power-fill" role="progressbar" aria-label="Mechanical power" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></span></div>
           </div>
         </section>
 
@@ -82,7 +82,7 @@
       </aside>
     </section>
 
-    <footer class="site-footer"><span>DESIGNED FOR THE PATIENT EYE</span><span>✧</span><span>NO TWO ORBITS THE SAME</span><span class="footer-right">© ASTRAL WORKSHOP · 1894 / 2025</span></footer>
+    <footer class="site-footer"><span>DESIGNED FOR THE PATIENT EYE</span><span>✧</span><span>NO TWO ORBITS THE SAME</span><span class="footer-right">© ASTRAL WORKSHOP · 1894 / 2026</span></footer>
 
     <div class="screen-layer" id="screen-layer" aria-live="polite"></div>
     <div class="toast" id="toast" role="status" aria-live="assertive"></div>

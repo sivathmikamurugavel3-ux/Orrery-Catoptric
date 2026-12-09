@@ -116,8 +116,8 @@ kbd { color: #c9b991; border: 1px solid rgba(201,185,145,.24); background: rgba(
 .site-footer > span:nth-child(2) { color: #ad8d58; }
 .footer-right { margin-left: auto; }
 
-.screen-layer { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; padding: 22px; background: rgba(3,8,15,.74); backdrop-filter: blur(7px); opacity: 0; visibility: hidden; transition: opacity .25s ease, visibility .25s; }
-.screen-layer.visible { opacity: 1; visibility: visible; }
+.screen-layer { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; padding: 22px; background: rgba(3,8,15,.74); backdrop-filter: blur(7px); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .25s ease, visibility .25s; }
+.screen-layer.visible { opacity: 1; visibility: visible; pointer-events: auto; }
 .modal-card { position: relative; width: min(540px, 100%); max-height: min(88vh, 760px); overflow: auto; padding: 39px 46px 34px; border: 1px solid rgba(212,177,112,.38); background: radial-gradient(ellipse at 50% 0, rgba(104,87,68,.2), transparent 55%), linear-gradient(145deg, #111e2c, #09121e 78%); box-shadow: 0 26px 100px rgba(0,0,0,.62), inset 0 0 35px rgba(216,179,111,.035); text-align: center; }
 .modal-card::before, .modal-card::after { content: '✧'; position: absolute; color: rgba(218,180,111,.55); font-size: 15px; top: 13px; }
 .modal-card::before { left: 15px; }
@@ -150,6 +150,11 @@ kbd { color: #c9b991; border: 1px solid rgba(201,185,145,.24); background: rgba(
 .level-button:disabled { opacity: .35; cursor: not-allowed; }
 .modal-score { color: var(--gold-bright); font-family: 'DM Mono', monospace; font-size: 25px; margin-top: 14px; letter-spacing: .1em; }
 .score-caption { margin-top: 5px; color: #788493; }
+.performance-rating { margin-top: 10px; color: #e2c784; font-family: 'DM Mono', monospace; font-size: 10px; letter-spacing: .08em; }
+.completion-resources { margin-top: 15px; }
+.completion-resources > div { padding: 7px 10px; }
+.completion-resources span { flex-basis: 72px; }
+.completion-resources b { font-variant-numeric: tabular-nums; }
 .mission-brief { display: grid; gap: 8px; max-width: 430px; margin: 21px auto 0; text-align: left; }
 .mission-brief > div, .completed-level-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 15px; padding: 9px 11px; border: 1px solid rgba(198,177,139,.13); background: rgba(255,255,255,.018); }
 .mission-brief span { flex: 0 0 86px; color: #b6a476; font-family: 'DM Mono', monospace; font-size: 8px; letter-spacing: .1em; }
@@ -360,6 +365,7 @@ kbd { color: #c9b991; border: 1px solid rgba(201,185,145,.24); background: rgba(
 .instruction-card:hover { border-color: rgba(211,174,109,.43); background: rgba(211,174,109,.045); }
 .site-footer { flex-wrap: wrap; }
 .dashboard { min-width: 0; }
+#game-canvas:focus-visible { outline: 2px solid rgba(118,217,221,.8); outline-offset: -3px; }
 .objective-panel p, .instruction-card span, .modal-copy { overflow-wrap: anywhere; }
 .topbar { gap: 12px; }
 .mission-actions { display: flex; align-items: center; flex: 0 0 auto; gap: 7px; }
@@ -396,6 +402,7 @@ kbd { color: #c9b991; border: 1px solid rgba(201,185,145,.24); background: rgba(
   .mission-brief span { flex-basis: 68px; font-size: 7px; }
   .mission-brief b { font-size: 9px; }
   .completed-level-row { font-size: 7px; padding: 6px; }
+  .performance-rating { font-size: 8px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .screen-layer::before, .screen-layer::after, .menu-astrolabe::before, .astrolabe-sun { animation: none !important; }

@@ -39,18 +39,19 @@
   let soundOn = true;
   let audio = null;
   let toastTimer = 0;
+  let warningState = '';
+  let storageWarningShown = false;
   let particles = [];
   let stars = [];
   let banner = '';
   let bannerTimer = 0;
   let totalScore = 0;
-  let runLevelScores = {};
   const savedProgress = loadProgress();
   let unlockedLevel = savedProgress.unlockedLevel;
   let completedLevels = savedProgress.completedLevels;
   let levelScores = savedProgress.levelScores;
   let tutorialStep = -1;
-  let lastScore = Math.max(0, Number(localStorage.getItem('orreryHighScore') || 0) || 0);
+  let lastScore = Math.max(0, Number(readStorage('orreryHighScore') || 0) || 0);
 
   const RECEIVER_ANGLES = [-0.52, 2.67, -2.50];
   const ROMAN = ['I', 'II', 'III'];
@@ -64,7 +65,7 @@
   }
 
   function loadProgress() {
-    const unlocked = Number(localStorage.getItem('orreryUnlockedLevel') || 0);
+    const unlocked = Number(readStorage('orreryUnlockedLevel') || 0);
     const completed = readStoredJson('orreryCompletedLevels', []);
     const scores = readStoredJson('orreryLevelScores', {});
     return {
@@ -75,13 +76,40 @@
   }
 
   function readStoredJson(key, fallback) {
-    const raw = localStorage.getItem(key);
+    const raw = readStorage(key);
     if (!raw) return fallback;
     try {
       return JSON.parse(raw);
     } catch (error) {
       console.error(`Ignoring invalid saved game data for ${key}.`, error);
       return fallback;
+    }
+  }
+
+  function readStorage(key) {
+    try {
+      return window.localStorage.getItem(key);
+    } catch (error) {
+      reportStorageFailure('read', error);
+      return null;
+    }
+  }
+
+  function writeStorage(key, value) {
+    try {
+      window.localStorage.setItem(key, value);
+      return true;
+    } catch (error) {
+      reportStorageFailure('save', error);
+      return false;
+    }
+  }
+
+  function reportStorageFailure(action, error) {
+    console.error(`Unable to ${action} Orrery Catoptric progress in browser storage.`, error);
+    if (!storageWarningShown) {
+      storageWarningShown = true;
+      showToast('BROWSER STORAGE UNAVAILABLE · PROGRESS WILL NOT PERSIST');
     }
   }
 
@@ -99,23 +127,40 @@
     window.addEventListener('keydown', handleKey);
     window.addEventListener('keyup', handleKeyUp);
     $('sound-button').addEventListener('click', toggleSound);
-    $('pause-button').addEventListener('click', () => state === 'playing' ? pauseGame() : state === 'paused' ? resumeGame() : null);
-    $('restart-button').addEventListener('click', () => startLevel(levelIndex, false));
+    $('home-link').addEventListener('click', (event) => {
+      event.preventDefault();
+      playTone(410, .035, 'sine', .018);
+      showMenu();
+    });
+    $('pause-button').addEventListener('click', () => {
+      playTone(410, .035, 'sine', .018);
+      if (state === 'playing') pauseGame();
+      else if (state === 'paused') resumeGame();
+    });
+    $('restart-button').addEventListener('click', () => {
+      playTone(410, .035, 'sine', .018);
+      startLevel(levelIndex, false);
+    });
     window.addEventListener('resize', () => { if (game) drawScene(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'playing') pauseGame(); });
   }
 
   function setScreen(html, wide, cardClass = '') {
+    ui.layer.inert = false;
     ui.layer.innerHTML = `<section class="modal-card${wide ? ' wide' : ''}${cardClass ? ` ${cardClass}` : ''}" role="dialog" aria-modal="true">${html}</section>`;
     ui.layer.classList.toggle('menu-screen', cardClass === 'menu-card');
     ui.layer.classList.add('visible');
     ui.layer.querySelectorAll('[data-action]').forEach((button) => {
-      button.addEventListener('click', () => handleAction(button.dataset.action, button.dataset.level));
+      button.addEventListener('click', () => {
+        if (button.dataset.action !== 'sound') playTone(410, .035, 'sine', .018);
+        handleAction(button.dataset.action, button.dataset.level);
+      });
     });
     const firstAction = ui.layer.querySelector('button:not(:disabled)');
     if (firstAction) firstAction.focus({ preventScroll: true });
   }
   function hideScreen() {
+    ui.layer.inert = true;
     ui.layer.classList.remove('visible');
     window.setTimeout(() => { if (!ui.layer.classList.contains('visible')) ui.layer.innerHTML = ''; }, 260);
   }
@@ -151,6 +196,7 @@
         <button class="menu-sound-button" data-action="sound" type="button" aria-label="Turn sound off">♫ &nbsp; SOUND ON</button>
       </div>
       <div class="modal-kicker menu-footnote">FIVE MISSIONS &nbsp; / &nbsp; ONE FRAGILE CRYSTAL</div>`, false, 'menu-card');
+    updateSoundButtons();
   }
 
   function showHowTo(from = 'menu') {
@@ -183,8 +229,8 @@
   }
 
   function handleAction(action, level) {
-    if (action === 'start') { totalScore = 0; runLevelScores = {}; startLevel(0); }
-    else if (action === 'level') { totalScore = 0; runLevelScores = {}; startLevel(Number(level)); }
+    if (action === 'start') { totalScore = 0; startLevel(0); }
+    else if (action === 'level') { totalScore = 0; startLevel(Number(level)); }
     else if (action === 'launch') launchLevel();
     else if (action === 'levelSelect') showLevels();
     else if (action === 'sound') toggleSound();
@@ -196,7 +242,7 @@
     else if (action === 'pause') showPauseMenu();
     else if (action === 'retry') startLevel(levelIndex, false);
     else if (action === 'next') startLevel(levelIndex + 1);
-    else if (action === 'again') { totalScore = 0; runLevelScores = {}; startLevel(0); }
+    else if (action === 'again') { totalScore = 0; startLevel(0); }
   }
 
   function startLevel(index, showBriefing = true) {
@@ -230,6 +276,7 @@
     };
     particles = [];
     selected = 0;
+    warningState = '';
     tutorialStep = index === 0 ? 0 : -1;
     elapsed = 0;
     banner = index === 0 ? 'FIRST LIGHT' : config.name;
@@ -241,6 +288,7 @@
     ui.caption.innerHTML = '<span class="caption-glyph">✦</span> SELECT A MIRROR · AIM THE REFLECTED BEAM';
     ui.pause.hidden = true;
     ui.pause.textContent = 'Ⅱ';
+    ui.pause.setAttribute('aria-label', 'Pause game');
     ui.restart.hidden = true;
     ui.selection.hidden = false;
     updateMirrorControls();
@@ -272,6 +320,7 @@
     if (state !== 'intro') return;
     hideScreen();
     state = 'playing';
+    canvas.focus({ preventScroll: true });
     ui.pause.hidden = false;
     ui.restart.hidden = false;
     updateTutorial();
@@ -283,6 +332,7 @@
     if (state !== 'playing') return;
     state = 'paused';
     ui.pause.textContent = '▶';
+    ui.pause.setAttribute('aria-label', 'Resume game');
     showPauseMenu();
   }
   function showPauseMenu() {
@@ -293,13 +343,24 @@
     hideScreen();
     state = 'playing';
     ui.pause.textContent = 'Ⅱ';
+    ui.pause.setAttribute('aria-label', 'Pause game');
+    canvas.focus({ preventScroll: true });
   }
 
   function handleKey(event) {
     const key = event.key.toLowerCase();
-    if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', ' '].includes(key)) event.preventDefault();
+    const focusedControl = event.target instanceof Element && event.target.closest('button, a, input, select, textarea, [contenteditable="true"]');
+    if (state === 'paused' && key === 'escape') {
+      event.preventDefault();
+      resumeGame();
+      return;
+    }
+    if (state !== 'playing' || (focusedControl && key !== 'escape')) return;
+    if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', ' ', 'escape'].includes(key)) event.preventDefault();
     if (state === 'playing') {
-      if (key === 'escape' || key === ' ') { pauseGame(); return; }
+      if (key === 'escape' || (key === ' ' && !focusedControl)) { pauseGame(); return; }
+      if (event.repeat && ['q', 'e', 'm', '1', '2', '3'].includes(key)) return;
+      if (event.repeat && game.aimMode && (key === 'a' || key === 'd')) return;
       if (key === 'q') rotateMirror(-1);
       else if (key === 'e') rotateMirror(1);
       else if (key === 'm') {
@@ -314,7 +375,7 @@
       else if (key === 'a' || key === 'arrowleft' || key === 'arrowdown') game.control = -1;
       else if (key === 'd' || key === 'arrowright' || key === 'arrowup') game.control = 1;
       else if (key >= '1' && key <= '3') selectMirror(Number(key) - 1);
-    } else if (state === 'paused' && (key === 'escape' || key === ' ' || key === 'enter')) resumeGame();
+    }
   }
 
   function handleKeyUp(event) {
@@ -329,6 +390,7 @@
     const x = (event.clientX - rect.left) * canvas.width / rect.width;
     const y = (event.clientY - rect.top) * canvas.height / rect.height;
     if (state !== 'playing') return;
+    canvas.focus({ preventScroll: true });
     let closest = -1, distance = Infinity;
     game.mirrors.forEach((mirror, i) => {
       const p = mirrorPosition(mirror);
@@ -394,6 +456,11 @@
 
   function toggleSound() {
     soundOn = !soundOn;
+    updateSoundButtons();
+    if (soundOn) playTone(520, .08, 'sine', .035);
+  }
+
+  function updateSoundButtons() {
     ui.sound.innerHTML = `${soundOn ? '♫' : '♪'} <span>SOUND ${soundOn ? 'ON' : 'OFF'}</span>`;
     ui.sound.title = soundOn ? 'Sound on' : 'Sound off';
     ui.sound.setAttribute('aria-label', soundOn ? 'Turn sound off' : 'Turn sound on');
@@ -401,7 +468,6 @@
       button.innerHTML = `${soundOn ? '♫' : '♪'} &nbsp; SOUND ${soundOn ? 'ON' : 'OFF'}`;
       button.setAttribute('aria-label', soundOn ? 'Turn sound off' : 'Turn sound on');
     });
-    if (soundOn) playTone(520, .08, 'sine', .035);
   }
 
   function loop(now) {
@@ -473,9 +539,18 @@
     });
     g.receivers.forEach((receiver, index) => {
       if (activeReceivers.has(index)) {
+        const wasCharged = receiver.charge >= receiver.needed;
         receiver.charge = Math.min(receiver.needed, receiver.charge + dt * (centered ? 1 : .72));
         g.energy = Math.min(100, g.energy + dt * .34);
         g.power = Math.min(100, g.power + dt * .09);
+        if (!wasCharged && receiver.charge >= receiver.needed) {
+          const point = {
+            x: C.x + Math.cos(receiver.angle) * receiver.radius,
+            y: C.y + Math.sin(receiver.angle) * receiver.radius
+          };
+          spawnSparks(point, COLORS.cyan, 18);
+          playTone(760, .2, 'sine', .035);
+        }
       } else if (receiver.charge < receiver.needed) {
         receiver.charge = Math.max(0, receiver.charge - dt * .035);
       }
@@ -579,6 +654,7 @@
     const labels = [ui.energyValue, ui.stabilityValue, ui.powerValue];
     vals.forEach((v, i) => {
       bars[i].style.width = `${v}%`;
+      bars[i].setAttribute('aria-valuenow', String(Math.round(v)));
       labels[i].textContent = g ? `${Math.ceil(v)}%` : '—';
       bars[i].parentElement.parentElement.classList.toggle('low', g && v < 25);
     });
@@ -599,29 +675,30 @@
   }
 
   function updateResourceAlert(g, reversalRemaining) {
-    const criticalWarning = g.stability < 25
-      ? 'CRYSTAL UNSTABLE · correct the beam immediately'
-      : g.energy < 20
-        ? 'SOLAR RESERVE LOW · wait for an aligned beam'
-        : g.power < 20
-          ? 'CLOCKWORK FADING · tune mirrors carefully'
-          : '';
-    if (criticalWarning) {
-      ui.eventAlert.classList.add('warning');
-      ui.eventText.textContent = criticalWarning;
-      return;
+    let warning = '';
+    let message = '';
+    if (g.stability < 25) {
+      warning = 'stability';
+      message = 'CRYSTAL UNSTABLE · correct the beam immediately';
+    } else if (g.energy < 20) {
+      warning = 'energy';
+      message = 'SOLAR RESERVE LOW · wait for an aligned beam';
+    } else if (g.power < 20) {
+      warning = 'power';
+      message = 'CLOCKWORK FADING · tune mirrors carefully';
+    } else if (g.reversing) {
+      warning = 'retrograde';
+      message = 'RETROGRADE · orbital paths reversing!';
+    } else if (g.cfg.retrograde && reversalRemaining > 0 && reversalRemaining <= 4) {
+      warning = 'countdown';
+      message = `RETROGRADE IN ${Math.ceil(reversalRemaining)}s · brace the crystal`;
     }
-    if (g.reversing) {
-      ui.eventAlert.classList.add('warning');
-      ui.eventText.textContent = 'RETROGRADE · orbital paths reversing!';
-      return;
+    if (warning !== warningState) {
+      warningState = warning;
+      if (warning) playTone(warning === 'stability' ? 190 : 250, .14, 'triangle', .025);
     }
-    if (g.cfg.retrograde && reversalRemaining > 0 && reversalRemaining <= 4) {
-      ui.eventAlert.classList.add('warning');
-      ui.eventText.textContent = `RETROGRADE IN ${Math.ceil(reversalRemaining)}s · brace the crystal`;
-      return;
-    }
-    ui.eventAlert.classList.remove('warning');
+    ui.eventAlert.classList.toggle('warning', Boolean(warning));
+    if (message) ui.eventText.textContent = message;
   }
 
   function renderReceivers() {
@@ -641,11 +718,10 @@
     const stabilityBonus = Math.round(g.stability * 8);
     const energyBonus = Math.round(g.energy * 4);
     const levelScore = 850 + timeBonus + stabilityBonus + energyBonus;
-    runLevelScores[levelIndex] = Math.max(Number(runLevelScores[levelIndex]) || 0, levelScore);
-    totalScore = Object.keys(runLevelScores).reduce((sum, index) => sum + runLevelScores[index], 0);
-    unlockedLevel = Math.max(unlockedLevel, Math.min(LEVELS.length - 1, levelIndex + 1));
     if (!completedLevels.includes(levelIndex)) completedLevels.push(levelIndex);
     levelScores[levelIndex] = Math.max(Number(levelScores[levelIndex]) || 0, levelScore);
+    totalScore = LEVELS.reduce((sum, item, index) => sum + (Number(levelScores[index]) || 0), 0);
+    unlockedLevel = Math.max(unlockedLevel, Math.min(LEVELS.length - 1, levelIndex + 1));
     saveProgress();
     ui.pause.hidden = true;
     ui.restart.hidden = true;
@@ -658,10 +734,20 @@
     if (last) {
       saveScore(totalScore);
       const completedSummary = LEVELS.map((item, index) => `<div class="completed-level-row"><span>✧ ${String(index + 1).padStart(2, '0')} · ${item.name}</span><b>${(Number(levelScores[index]) || 0).toLocaleString()}</b></div>`).join('');
-      setScreen(`<div class="modal-kicker">THE FIVE ORBITS RESTORED</div><h1 class="victory-title">GRAND ORRERY<br><span>RESTORED!</span></h1><p class="modal-copy">The crystal sings. Every receiver is alight, and the old observatory turns once more beneath the stars.</p><div class="modal-score">${totalScore.toLocaleString()}</div><div class="modal-kicker score-caption">TOTAL RESTORATION SCORE</div><div class="completed-level-list">${completedSummary}</div><div class="inline-actions"><button class="primary-button" data-action="again">PLAY AGAIN</button><button class="secondary-button" data-action="menu">MAIN MENU</button></div>`, true);
+      const rating = getPerformanceRating(totalScore);
+      playTone(880, .7, 'sine', .04);
+      setScreen(`<div class="modal-kicker">THE FIVE ORBITS RESTORED</div><h1 class="victory-title">GRAND ORRERY<br><span>RESTORED!</span></h1><p class="modal-copy">The crystal sings. Every receiver is alight, and the old observatory turns once more beneath the stars.</p><div class="modal-score">${totalScore.toLocaleString()}</div><div class="modal-kicker score-caption">TOTAL RESTORATION SCORE</div><div class="performance-rating">${rating}</div><div class="completed-level-list">${completedSummary}</div><div class="inline-actions"><button class="primary-button" data-action="again">PLAY AGAIN</button><button class="secondary-button" data-action="menu">MAIN MENU</button></div>`, true);
     } else {
-      setScreen(`<div class="modal-kicker">LEVEL ${levelIndex + 1} COMPLETE</div><h2>${LEVELS[levelIndex].name}</h2><p class="modal-copy">All receivers are resonating. The crystal held steady through a beautiful alignment.</p><div class="modal-score">+${levelScore.toLocaleString()}</div><div class="modal-kicker score-caption">LEVEL SCORE · CAMPAIGN TOTAL ${totalScore.toLocaleString()}</div><div class="inline-actions"><button class="primary-button" data-action="next">NEXT LEVEL &nbsp; →</button><button class="secondary-button" data-action="retry">REPLAY LEVEL</button></div>`);
+      setScreen(`<div class="modal-kicker">LEVEL ${levelIndex + 1} · ${LEVELS[levelIndex].name}</div><h2>CELESTIAL ALIGNMENT COMPLETE!</h2><p class="modal-copy">All receivers are resonating. The crystal held steady through a beautiful alignment.</p><div class="modal-score">+${levelScore.toLocaleString()}</div><div class="modal-kicker score-caption">LEVEL SCORE · CAMPAIGN TOTAL ${totalScore.toLocaleString()}</div><div class="mission-brief completion-resources"><div><span>ENERGY</span><b>${Math.ceil(g.energy)}%</b></div><div><span>STABILITY</span><b>${Math.ceil(g.stability)}%</b></div><div><span>POWER</span><b>${Math.ceil(g.power)}%</b></div></div><div class="inline-actions"><button class="primary-button" data-action="next">NEXT LEVEL &nbsp; →</button><button class="secondary-button" data-action="retry">REPLAY LEVEL</button></div>`);
     }
+  }
+
+  function getPerformanceRating(score) {
+    if (score >= 15000) return '★★★★★ &nbsp; MASTER ASTRONOMER';
+    if (score >= 12000) return '★★★★☆ &nbsp; CELESTIAL STEWARD';
+    if (score >= 9000) return '★★★☆☆ &nbsp; KEEPER OF THE LIGHT';
+    if (score >= 6500) return '★★☆☆☆ &nbsp; ORRERY APPRENTICE';
+    return '★☆☆☆☆ &nbsp; FIRST-LIGHT RESTORER';
   }
 
   function endGame(reason) {
@@ -675,31 +761,21 @@
         ? ['SOLAR RESERVE DEPLETED', 'There was not enough energy left to tune the mirrors. Let aligned receivers replenish the reserve.']
         : ['CLOCKWORK FALLEN SILENT', 'Mechanical power ran out before the receiver array could be charged. Keep the light moving.'];
     playTone(115, .45, 'triangle', .045);
-    setScreen(`<div class="modal-kicker">EXPEDITION ${String(levelIndex + 1).padStart(2, '0')} · SIGNAL LOST</div><h2>${message[0]}</h2><p class="modal-copy">${message[1]}</p><div class="modal-divider"></div><div class="inline-actions"><button class="primary-button" data-action="retry">RETRY THIS LEVEL</button><button class="secondary-button" data-action="menu">MAIN MENU</button></div>`);
+    setScreen(`<div class="modal-kicker">EXPEDITION ${String(levelIndex + 1).padStart(2, '0')} · SIGNAL LOST</div><h2>THE ORRERY HAS LOST ITS BALANCE</h2><p class="modal-copy">${message[1]}</p><div class="mission-brief completion-resources"><div><span>FAILURE</span><b>${message[0]}</b></div><div><span>ENERGY</span><b>${Math.ceil(game.energy)}%</b></div><div><span>STABILITY</span><b>${Math.ceil(game.stability)}%</b></div><div><span>POWER</span><b>${Math.ceil(game.power)}%</b></div></div><div class="inline-actions"><button class="primary-button" data-action="retry">RETRY THIS LEVEL</button><button class="secondary-button" data-action="menu">MAIN MENU</button></div>`);
   }
 
   function saveScore(score) {
     if (score > lastScore) {
       lastScore = score;
       ui.highScore.textContent = String(lastScore).padStart(6, '0');
-      try {
-        localStorage.setItem('orreryHighScore', String(lastScore));
-      } catch (error) {
-        console.error('Unable to save the Orrery Catoptric high score.', error);
-        showToast('VICTORY · HIGH SCORE COULD NOT BE SAVED');
-      }
+      writeStorage('orreryHighScore', String(lastScore));
     }
   }
 
   function saveProgress() {
-    try {
-      localStorage.setItem('orreryUnlockedLevel', String(unlockedLevel));
-      localStorage.setItem('orreryCompletedLevels', JSON.stringify(completedLevels));
-      localStorage.setItem('orreryLevelScores', JSON.stringify(levelScores));
-    } catch (error) {
-      console.error('Unable to save Orrery Catoptric level progress.', error);
-      showToast('LEVEL COMPLETE · PROGRESS COULD NOT BE SAVED');
-    }
+    writeStorage('orreryUnlockedLevel', String(unlockedLevel));
+    writeStorage('orreryCompletedLevels', JSON.stringify(completedLevels));
+    writeStorage('orreryLevelScores', JSON.stringify(levelScores));
   }
 
   function showToast(message) {
@@ -724,7 +800,7 @@
       oscillator.start(); oscillator.stop(audio.currentTime + duration);
     } catch (error) {
       soundOn = false;
-      ui.sound.innerHTML = '♪ <span>SOUND OFF</span>';
+      updateSoundButtons();
     }
   }
   function playChord() {
